@@ -48,3 +48,18 @@ async def test_common_commands(chat):
 @pytest.mark.asyncio
 async def test_group_chat_is_ignored(chat):
     assert await chat("/id", chat_type="group") == []
+
+
+@pytest.mark.asyncio
+async def test_student_cannot_use_admin_commands(chat):
+    assert "студент" in (await chat("/start"))[0].text
+    assert "/admin" not in (await chat("/help"))[0].text
+    assert "только преподавателю" in (await chat("/admin"))[0].text
+
+
+@pytest.mark.asyncio
+async def test_admin_access(chat):
+    assert "преподаватель" in (await chat("/start", user_id=77))[0].text
+    assert "/admin" in (await chat("/help", user_id=77))[0].text
+    assert "Доступ подтверждён" in (await chat("/admin", user_id=77))[0].text
+    assert await chat("/admin", user_id=77, chat_type="group") == []

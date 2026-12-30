@@ -4,12 +4,15 @@ from aiogram import Bot, Dispatcher
 from aiogram.utils.token import TokenValidationError
 
 from bot.config import Settings, load_settings
-from bot.handlers import common
+from bot.handlers import admin, common
+from bot.middlewares.auth import PrivateChat
 
 
 def create_dispatcher(settings: Settings) -> Dispatcher:
     dp = Dispatcher(settings=settings)
-    dp.include_router(common.create_router())
+    dp.message.outer_middleware(PrivateChat())
+    dp.callback_query.outer_middleware(PrivateChat())
+    dp.include_routers(common.create_router(), admin.create_router())
     return dp
 
 
