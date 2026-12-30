@@ -33,3 +33,11 @@ notepad .env
 ~~~powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ~~~
+
+## Запуск
+
+~~~powershell
+.\.venv\Scripts\python.exe -m bot.main
+~~~
+
+Откройте личный чат с ботом и отправьте /start. Команда /help показывает доступные команды. Если вы ещё не знаете свой Telegram ID, отправьте /id, остановите бота через Ctrl+C и впишите полученное число в ADMIN_IDS. Запустите бота повторно.
