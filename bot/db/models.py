@@ -1,0 +1,77 @@
+from datetime import date, datetime
+
+from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Group(Base):
+    __tablename__ = "groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(unique=True)
+    course_code: Mapped[str]
+
+
+class Student(Base):
+    __tablename__ = "students"
+    __table_args__ = (UniqueConstraint("group_id", "full_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
+    full_name: Mapped[str]
+    # До регистрации студента в боте эти два поля остаются пустыми.
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    registered_at: Mapped[datetime | None]
+
+
+class Lab(Base):
+    __tablename__ = "labs"
+    __table_args__ = (UniqueConstraint("group_id", "course_code", "number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
+    course_code: Mapped[str]
+    number: Mapped[str]
+    title: Mapped[str]
+    deadline: Mapped[date]
+
+
+class Submission(Base):
+    __tablename__ = "submissions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    lab_id: Mapped[int] = mapped_column(ForeignKey("labs.id"))
+    file_path: Mapped[str] = mapped_column(unique=True)
+    submitted_at: Mapped[datetime]
+    is_late: Mapped[bool]
+    status: Mapped[str]
+
+
+class Attendance(Base):
+    __tablename__ = "attendance"
+    __table_args__ = (UniqueConstraint("student_id", "course_code", "lecture_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    course_code: Mapped[str]
+    lecture_date: Mapped[date]
+    present: Mapped[bool]
+
+
+class Broadcast(Base):
+    __tablename__ = "broadcasts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Пустая группа означает рассылку всем зарегистрированным студентам.
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("groups.id"))
+    course_code: Mapped[str]
+    title: Mapped[str]
+    body: Mapped[str]
+    file_id: Mapped[str | None]
+    scheduled_at: Mapped[datetime]
+    sent_at: Mapped[datetime | None]
