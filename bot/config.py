@@ -1,0 +1,52 @@
+import os
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from dotenv import dotenv_values
+from pydantic import BaseModel, SecretStr
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Settings(BaseModel):
+    token: SecretStr
+    admin_ids: set[int]
+    database_path: Path
+    uploads_dir: Path
+    log_path: Path
+    timezone: ZoneInfo
+
+
+def read_admin_ids(value: str) -> set[int]:
+    if not value.strip():
+        return set()
+
+    ids = set()
+    for part in value.split(","):
+        number = part.strip()
+        if not number.isdecimal() or int(number) < 1:
+            raise ValueError("В ADMIN_IDS укажите числовые ID через запятую.")
+        ids.add(int(number))
+    return ids
+
+
+def load_settings(folder: Path = ROOT) -> Settings:
+    # Переменные окружения имеют приоритет над .env.
+    values = {**dotenv_values(folder / ".env", encoding="utf-8-sig"), **os.environ}
+    token = (values.get("BOT_TOKEN") or "").strip()
+    if not token:
+        raise ValueError("Укажите BOT_TOKEN в файле .env.")
+
+    try:
+        timezone = ZoneInfo(values.get("TIMEZONE") or "Europe/Moscow")
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise ValueError("Проверьте TIMEZONE в файле .env.") from error
+
+    return Settings(
+        token=SecretStr(token),
+        admin_ids=read_admin_ids(values.get("ADMIN_IDS") or ""),
+        database_path=folder / (values.get("DATABASE_PATH") or "data/bot.sqlite3"),
+        uploads_dir=folder / (values.get("UPLOADS_DIR") or "uploads"),
+        log_path=folder / (values.get("LOG_PATH") or "logs/bot.log"),
+        timezone=timezone,
+    )

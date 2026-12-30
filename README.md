@@ -14,3 +14,22 @@
 | 6. Защита | Тесты, демонстрационные файлы, инструкция, видео и презентация | Проходим сценарии в Telegram, записываем 2–3 минуты видео и готовим 7–10 слайдов |
 
 Для первой версии используем Python 3.12+, aiogram 3, SQLAlchemy 2.0 и aiosqlite. Для вложений Telegram принимаем лимит 10 МБ из раздела 10 задания, для скачивания по ссылке — 20 МБ из раздела 5.
+
+## Настройка в Windows
+
+Откройте PowerShell в корне проекта. Нужен Python 3.12 или новее.
+
+~~~powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+~~~
+
+Вставьте токен от @BotFather в поле BOT_TOKEN. В ADMIN_IDS укажите числовые Telegram ID преподавателей через запятую. Если оставить поле пустым, права преподавателя не получит никто. Не публикуйте .env и работы студентов.
+
+Для проверки кода выполните следующую команду. Токен для тестов не нужен.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pytest -q
+~~~
