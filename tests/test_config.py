@@ -29,3 +29,12 @@ def test_empty_admin_list():
 def test_invalid_admin_id(value):
     with pytest.raises(ValueError, match="ADMIN_IDS"):
         read_admin_ids(value)
+
+
+def test_course_code(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOT_TOKEN", "test")
+    monkeypatch.setenv("DEFAULT_COURSE", "db")
+    assert load_settings(tmp_path).default_course == "DB"
+    monkeypatch.setenv("DEFAULT_COURSE", "../db")
+    with pytest.raises(ValueError, match="DEFAULT_COURSE"):
+        load_settings(tmp_path)

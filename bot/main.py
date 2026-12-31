@@ -2,23 +2,24 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.fsm.storage.memory import SimpleEventIsolation
 from aiogram.utils.token import TokenValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from bot.config import Settings, load_settings
 from bot.db.database import create_engine, create_tables
-from bot.handlers import admin, common
+from bot.handlers import admin, common, student
 from bot.middlewares.auth import PrivateChat
 from bot.middlewares.logging import EventLog, setup_logging
 
 
 def create_dispatcher(settings: Settings) -> Dispatcher:
-    dp = Dispatcher(settings=settings)
+    dp = Dispatcher(settings=settings, events_isolation=SimpleEventIsolation())
     dp.message.outer_middleware(PrivateChat())
     dp.callback_query.outer_middleware(PrivateChat())
     dp.message.outer_middleware(EventLog())
     dp.callback_query.outer_middleware(EventLog())
-    dp.include_routers(common.create_router(), admin.create_router())
+    dp.include_routers(common.create_router(), admin.create_router(), student.create_router())
     return dp
 
 

@@ -1,23 +1,12 @@
 from datetime import date
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from bot.db.database import create_engine, create_tables
 from bot.db.models import Attendance, Group, Student
-
-
-@pytest_asyncio.fixture
-async def sessions(tmp_path):
-    engine = create_engine(tmp_path / "data/bot.sqlite3")
-    try:
-        await create_tables(engine)
-        yield async_sessionmaker(engine, expire_on_commit=False)
-    finally:
-        await engine.dispose()
 
 
 @pytest.mark.asyncio

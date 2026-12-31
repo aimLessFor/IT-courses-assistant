@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -15,6 +16,7 @@ class Settings(BaseModel):
     uploads_dir: Path
     log_path: Path
     timezone: ZoneInfo
+    default_course: str = "PY"
 
 
 def read_admin_ids(value: str) -> set[int]:
@@ -42,6 +44,10 @@ def load_settings(folder: Path = ROOT) -> Settings:
     except (ValueError, ZoneInfoNotFoundError) as error:
         raise ValueError("Проверьте TIMEZONE в файле .env.") from error
 
+    course = (values.get("DEFAULT_COURSE") or "PY").strip().upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9]{0,11}", course):
+        raise ValueError("Проверьте DEFAULT_COURSE. Пример шифра курса — PY.")
+
     return Settings(
         token=SecretStr(token),
         admin_ids=read_admin_ids(values.get("ADMIN_IDS") or ""),
@@ -49,4 +55,5 @@ def load_settings(folder: Path = ROOT) -> Settings:
         uploads_dir=folder / (values.get("UPLOADS_DIR") or "uploads"),
         log_path=folder / (values.get("LOG_PATH") or "logs/bot.log"),
         timezone=timezone,
+        default_course=course,
     )
