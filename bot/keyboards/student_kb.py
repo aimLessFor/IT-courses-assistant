@@ -18,3 +18,20 @@ def student_list(students, page=0):
     if arrows:
         rows.append(arrows)
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def group_list(groups, prefix, page=0):
+    start = page * PAGE_SIZE
+    rows = []
+    for group in groups[start:start + PAGE_SIZE]:
+        rows.append([InlineKeyboardButton(
+            text=f"{group.course_code} · {group.code}", callback_data=f"{prefix}:group:{group.id}"
+        )])
+    arrows = []
+    if page:
+        arrows.append(InlineKeyboardButton(text="←", callback_data=f"{prefix}:groups:{page - 1}"))
+    if start + PAGE_SIZE < len(groups):
+        arrows.append(InlineKeyboardButton(text="→", callback_data=f"{prefix}:groups:{page + 1}"))
+    if arrows:
+        rows.append(arrows)
+    return InlineKeyboardMarkup(inline_keyboard=rows)

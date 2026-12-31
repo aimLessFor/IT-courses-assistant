@@ -119,3 +119,30 @@ async def test_cancel_upload(send, tmp_path):
     assert "Ожидаю документ" in (await send("текст", user=77)).text
     await send("/cancel", user=77)
     assert await send(user=77, document=tmp_path / "students.csv") is None
+
+
+@pytest.mark.asyncio
+async def test_empty_list_and_group_buttons(send, tmp_path):
+    assert "преподавателя" in (await send("/register")).text
+    assert "/students" in (await send("/register", user=77)).text
+    create_examples(tmp_path)
+    await send("/students", user=77)
+    result = await send(user=77, document=tmp_path / "students.xlsx")
+    assert "09-615, 09-616" in result.text
+    panel = await send("/register")
+    button = panel.reply_markup.inline_keyboard[1][0]
+    assert "09-616" in button.text
+    assert "устарел" in (await send(button=button.callback_data, panel=8)).text
+    names = await send(button=button.callback_data)
+    assert "Орлова" in names.reply_markup.inline_keyboard[0][0].text
+    assert "устарел" in (await send(button=button.callback_data)).text
+
+
+@pytest.mark.asyncio
+async def test_dashes_in_group(send, tmp_path):
+    file = tmp_path / "students.csv"
+    file.write_text("group,full_name\n09 ‑ 615,Фамилия Имя", encoding="utf-8")
+    await send("/students", user=77)
+    assert "09-615" in (await send(user=77, document=file)).text
+    await send("/register", user=77)
+    assert "Выберите своё ФИО" in (await send(" 09–615 ", user=77)).text

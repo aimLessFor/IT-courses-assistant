@@ -18,6 +18,12 @@ class TableError(ValueError):
     """Ошибка в файле преподавателя, которую можно показать в чате."""
 
 
+def group_code(text):
+    # Телефон может автоматически заменить дефис на тире.
+    text = re.sub(r"\s*[-‐‑‒–—−]\s*", "-", text.strip())
+    return text.upper()
+
+
 class StudentRow(BaseModel):
     group: str = Field(pattern=r"^[0-9A-ZА-ЯЁ]+(-[0-9A-ZА-ЯЁ]+)*$", max_length=24)
     full_name: str = Field(
@@ -120,7 +126,7 @@ def parse_table(name, data, kind, default_course="PY", mime=None):
         fields = dict(zip(header, values))
         fields["course_code"] = fields.get("course_code", default_course).upper()
         if students:
-            fields["group"] = fields["group"].upper()
+            fields["group"] = group_code(fields["group"])
         try:
             item = StudentRow(**fields) if students else LabRow(**fields)
         except ValidationError as error:

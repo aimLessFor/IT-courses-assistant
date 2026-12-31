@@ -30,7 +30,7 @@ async def ask_file(message: Message, command: CommandObject, state: FSMContext):
     if command.command == "students":
         text = (
             "Пришлите CSV или XLSX со столбцами group, full_name.\n"
-            "Для другого курса добавьте столбец course_code."
+            "Для другого курса добавьте столбец course_code.\nПример для проверки — data/examples/students.xlsx."
         )
     else:
         text = (
@@ -55,6 +55,11 @@ async def upload_file(message: Message, state: FSMContext, sessions, settings: S
             if kind == "students":
                 count = await save_students(session, rows)
                 result = f"Добавлено студентов — {count}. Уже в списке — {len(rows) - count}."
+                codes = sorted({row.group for row in rows})
+                result += "\nГруппы в файле — " + ", ".join(codes[:10])
+                if len(codes) > 10:
+                    result += f" и ещё {len(codes) - 10}"
+                result += ". Для регистрации — /register."
             else:
                 count = await save_labs(session, rows)
                 result = f"Добавлено или обновлено заданий по группам — {count}."

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db.models import Group, Lab, Student, Submission
-from bot.services.parser import LabRow, StudentRow, TableError
+from bot.services.parser import LabRow, StudentRow, TableError, group_code
 
 
 async def save_students(session: AsyncSession, rows: list[StudentRow]) -> int:
@@ -65,8 +65,13 @@ async def find_student(session: AsyncSession, telegram_id: int):
     return await session.scalar(select(Student).where(Student.telegram_id == telegram_id))
 
 
+async def list_groups(session):
+    query = select(Group).where(select(Student.id).where(Student.group_id == Group.id).exists())
+    return list(await session.scalars(query.order_by(Group.course_code, Group.code)))
+
+
 async def find_group(session: AsyncSession, code: str):
-    return await session.scalar(select(Group).where(Group.code == code.strip().upper()))
+    return await session.scalar(select(Group).where(Group.code == group_code(code)))
 
 
 async def group_students(session: AsyncSession, group_id: int):

@@ -6,7 +6,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from bot.db import repository
-from bot.keyboards.student_kb import PAGE_SIZE, student_list
+from bot.keyboards.student_kb import PAGE_SIZE, group_list, student_list
 from bot.services.downloader import download_document, download_link
 from bot.services.parser import MAX_SIZE, WorkError, latin_name, parse_work_name
 from bot.services.stats import split_stats, student_stats
@@ -14,24 +14,61 @@ from bot.services.storage import LINK_LIMIT, save_work
 from bot.states.registration import Registration
 
 
-async def start_registration(message: Message, state: FSMContext, sessions):
+async def start_registration(message: Message, state: FSMContext, sessions, is_admin):
     await state.clear()
     async with sessions() as session:
         student = await repository.find_student(session, message.from_user.id)
     if student:
         await message.answer(f"Вы уже зарегистрированы. ФИО — {student.full_name}.")
         return
+    async with sessions() as session:
+        groups = await repository.list_groups(session)
+    if not groups:
+        hint = ("Отправьте /students и загрузите файл data/examples/students.xlsx."
+                if is_admin else "Попросите преподавателя загрузить список студентов.")
+        await message.answer(f"Список студентов пока пуст. {hint} Затем повторите /register.")
+        return
+
+    panel = await message.answer(
+        "Выберите группу или введите её номер. Для отмены — /cancel.",
+        reply_markup=group_list(groups, "reg"),
+    )
     await state.set_state(Registration.group)
-    await message.answer("Введите номер группы, например 09-615. Для отмены — /cancel.")
+    await state.update_data(panel=panel.message_id)
+
+
+async def group_button(callback: CallbackQuery, state: FSMContext, sessions):
+    data = await state.get_data()
+    if await state.get_state() != Registration.group or data.get("panel") != callback.message.message_id:
+        await old_button(callback)
+        return
+    _, action, number = callback.data.split(":")
+    async with sessions() as session:
+        groups = await repository.list_groups(session)
+    value = int(number)
+    if action == "groups" and value * PAGE_SIZE < len(groups):
+        await callback.answer()
+        await callback.message.edit_reply_markup(reply_markup=group_list(groups, "reg", value))
+        return
+    group = next((g for g in groups if g.id == value), None)
+    if action != "group" or not group:
+        await old_button(callback)
+        return
+    await callback.answer()
+    await show_names(callback.message, state, sessions, group)
 
 
 async def choose_group(message: Message, state: FSMContext, sessions):
     async with sessions() as session:
         group = await repository.find_group(session, message.text)
-        if group:
-            students = await repository.group_students(session, group.id)
-    if not group or not students:
-        await message.answer("Группа не найдена. Проверьте номер и введите его ещё раз.")
+    await show_names(message, state, sessions, group)
+
+
+async def show_names(message, state, sessions, group):
+    async with sessions() as session:
+        students = await repository.group_students(session, group.id) if group else []
+    if not students:
+        await message.answer("Группа не найдена. Выберите группу кнопкой выше или уточните номер у преподавателя.")
         return
     panel = await message.answer(
         f"Группа {group.code} · Курс {group.course_code}\n"
@@ -190,6 +227,7 @@ def create_router() -> Router:
     router.message.register(type_name, Registration.name, F.text)
     router.message.register(remind_text, Registration.group)
     router.message.register(remind_text, Registration.name)
+    router.callback_query.register(group_button, F.data.regexp(r"^reg:groups?:[0-9]{1,10}$"))
     buttons = F.data.regexp(r"^(student|page):[0-9]{1,10}$")
     router.callback_query.register(press_button, Registration.name, buttons)
     router.callback_query.register(old_button, buttons)
