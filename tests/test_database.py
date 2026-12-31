@@ -27,7 +27,7 @@ async def test_tables_and_restart(tmp_path):
         async with engine.connect() as connection:
             tables = await connection.run_sync(lambda conn: inspect(conn).get_table_names())
             assert set(tables) == {
-                "groups", "students", "labs", "submissions", "attendance", "broadcasts"
+                "groups", "students", "labs", "submissions", "attendance", "broadcasts", "deliveries"
             }
             assert await connection.scalar(select(Group.code)) == "09-615"
     finally:

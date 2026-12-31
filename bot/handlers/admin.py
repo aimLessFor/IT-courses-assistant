@@ -18,7 +18,8 @@ async def admin_menu(message: Message, state: FSMContext):
         "Меню преподавателя. Доступ подтверждён.\n"
         "1. /students — загрузить список студентов\n"
         "2. /labs — загрузить дедлайны\n"
-        "/cancel — отменить загрузку"
+        "3. /broadcast — разослать материалы\n"
+        "/cancel — отменить действие"
     )
 
 

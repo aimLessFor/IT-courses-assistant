@@ -30,6 +30,7 @@ async def help_command(message: Message, is_admin: bool):
         "/id — узнать свой Telegram ID",
         "/register — зарегистрироваться в группе",
         "/submit — как сдать лабораторную работу",
+        "/stats — мои работы и ближайшие сроки",
         "/cancel — отменить текущее действие",
         "/help — список команд",
     ]
@@ -38,6 +39,7 @@ async def help_command(message: Message, is_admin: bool):
             "/admin — меню преподавателя",
             "/students — загрузить студентов",
             "/labs — загрузить дедлайны",
+            "/broadcast — разослать материалы",
         ])
     await message.answer("\n".join(commands))
 

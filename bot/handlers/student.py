@@ -9,6 +9,7 @@ from bot.db import repository
 from bot.keyboards.student_kb import PAGE_SIZE, student_list
 from bot.services.downloader import download_document, download_link
 from bot.services.parser import MAX_SIZE, WorkError, latin_name, parse_work_name
+from bot.services.stats import split_stats, student_stats
 from bot.services.storage import LINK_LIMIT, save_work
 from bot.states.registration import Registration
 
@@ -104,6 +105,14 @@ async def remind_text(message: Message):
     await message.answer("Пришлите ответ текстом или отмените регистрацию через /cancel.")
 
 
+async def show_stats(message: Message, sessions, settings):
+    today = datetime.now(settings.timezone).date()
+    async with sessions() as session:
+        lines = await student_stats(session, message.from_user.id, today)
+    for part in split_stats(lines):
+        await message.answer(part)
+
+
 async def submit_help(message: Message, state: FSMContext, sessions):
     await state.clear()
     async with sessions() as session:
@@ -172,6 +181,7 @@ async def receive_work(message: Message, sessions, settings):
 
 def create_router() -> Router:
     router = Router()
+    router.message.register(show_stats, Command("stats"))
     router.message.register(submit_help, Command("submit"))
     router.message.register(receive_work, StateFilter(None), is_work_file)
     router.message.register(receive_work, StateFilter(None), F.text.regexp(r"(?i)https?://", mode="search"))

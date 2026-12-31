@@ -75,3 +75,13 @@ class Broadcast(Base):
     file_id: Mapped[str | None]
     scheduled_at: Mapped[datetime]
     sent_at: Mapped[datetime | None]
+
+
+class Delivery(Base):
+    """Отдельная запись для каждого получателя рассылки."""
+
+    __tablename__ = "deliveries"
+
+    broadcast_id: Mapped[int] = mapped_column(ForeignKey("broadcasts.id"), primary_key=True)
+    telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    status: Mapped[str] = mapped_column(default="pending")

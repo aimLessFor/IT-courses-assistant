@@ -1,16 +1,14 @@
 from unittest.mock import patch
 
-import pytest
-from aiogram import Dispatcher
+from aiogram import Bot, Dispatcher
 from sqlalchemy import select
 
 from bot.config import load_settings
 from bot.db.models import Group
-from bot.main import main
+from bot.main import run
 
 
-@pytest.mark.asyncio
-async def test_startup(tmp_path, monkeypatch):
+def test_startup(tmp_path, monkeypatch):
     monkeypatch.setenv("BOT_TOKEN", "123456:test")
     monkeypatch.setenv("ADMIN_IDS", "77")
     for key in ("DATABASE_PATH", "UPLOADS_DIR", "LOG_PATH"):
@@ -27,5 +25,7 @@ async def test_startup(tmp_path, monkeypatch):
             assert await session.scalar(select(Group.id)) is None
 
     with patch("bot.main.load_settings", return_value=settings):
-        with patch.object(Dispatcher, "start_polling", offline_polling):
-            await main()
+        with patch.object(Bot, "me", return_value=True) as me:
+            with patch.object(Dispatcher, "start_polling", offline_polling):
+                run()
+            me.assert_awaited_once()

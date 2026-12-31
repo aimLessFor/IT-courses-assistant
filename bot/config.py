@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Settings(BaseModel):
     token: SecretStr
+    telegram_proxy: SecretStr | None = None
     admin_ids: set[int]
     database_path: Path
     uploads_dir: Path
@@ -50,7 +51,9 @@ def load_settings(folder: Path = ROOT) -> Settings:
         raise ValueError("Проверьте DEFAULT_COURSE. Пример шифра курса — PY.")
 
     hosts = (values.get("DIRECT_HOSTS") or "").split(",")
+    proxy = (values.get("TELEGRAM_PROXY") or "").strip()
     return Settings(
+        telegram_proxy=SecretStr(proxy) if proxy else None,
         token=SecretStr(token),
         admin_ids=read_admin_ids(values.get("ADMIN_IDS") or ""),
         database_path=folder / (values.get("DATABASE_PATH") or "data/bot.sqlite3"),
