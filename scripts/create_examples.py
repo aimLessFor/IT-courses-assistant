@@ -1,6 +1,7 @@
 """Создать примеры для загрузки в бот, не меняя существующие файлы."""
 import csv
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
@@ -28,6 +29,16 @@ def create_examples(folder: Path):
         if not path.exists():
             with path.open("x", encoding="utf-8-sig", newline="") as file:
                 csv.writer(file).writerows(rows)
+
+    examples = {
+        "lab01": "numbers = [2, 4, 4, 6]\nprint({n: numbers.count(n) for n in numbers})\n",
+        "lab02": "text = 'Python и его библиотеки'\nprint(text.upper().split())\n",
+    }
+    for number, code in examples.items():
+        path = folder / f"PY_{number}_Ivanov_09-615.zip"
+        if not path.exists():
+            with ZipFile(path, "x", ZIP_DEFLATED) as archive:
+                archive.writestr("main.py", code)
 
     path = folder / "students.xlsx"
     if path.exists():

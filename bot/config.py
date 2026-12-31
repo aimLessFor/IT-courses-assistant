@@ -17,6 +17,7 @@ class Settings(BaseModel):
     log_path: Path
     timezone: ZoneInfo
     default_course: str = "PY"
+    direct_hosts: frozenset[str] = frozenset()
 
 
 def read_admin_ids(value: str) -> set[int]:
@@ -48,6 +49,7 @@ def load_settings(folder: Path = ROOT) -> Settings:
     if not re.fullmatch(r"[A-Z][A-Z0-9]{0,11}", course):
         raise ValueError("Проверьте DEFAULT_COURSE. Пример шифра курса — PY.")
 
+    hosts = (values.get("DIRECT_HOSTS") or "").split(",")
     return Settings(
         token=SecretStr(token),
         admin_ids=read_admin_ids(values.get("ADMIN_IDS") or ""),
@@ -56,4 +58,5 @@ def load_settings(folder: Path = ROOT) -> Settings:
         log_path=folder / (values.get("LOG_PATH") or "logs/bot.log"),
         timezone=timezone,
         default_course=course,
+        direct_hosts=frozenset(host.strip().lower() for host in hosts if host.strip()),
     )

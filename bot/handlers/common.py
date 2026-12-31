@@ -29,6 +29,7 @@ async def help_command(message: Message, is_admin: bool):
         "/start — приветствие",
         "/id — узнать свой Telegram ID",
         "/register — зарегистрироваться в группе",
+        "/submit — как сдать лабораторную работу",
         "/cancel — отменить текущее действие",
         "/help — список команд",
     ]

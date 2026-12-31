@@ -8,3 +8,5 @@ SQLAlchemy[asyncio]>=2.0.38,<2.1
 aiosqlite>=0.20,<1
 openpyxl>=3.1.5,<4
 defusedxml>=0.7.1,<1
+aiohttp>=3.12,<4
+yarl>=1.17,<2

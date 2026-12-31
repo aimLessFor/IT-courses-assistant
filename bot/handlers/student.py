@@ -1,12 +1,15 @@
 from datetime import datetime
 
 from aiogram import F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from bot.db import repository
 from bot.keyboards.student_kb import PAGE_SIZE, student_list
+from bot.services.downloader import download_document, download_link
+from bot.services.parser import MAX_SIZE, WorkError, latin_name, parse_work_name
+from bot.services.storage import LINK_LIMIT, save_work
 from bot.states.registration import Registration
 
 
@@ -101,8 +104,77 @@ async def remind_text(message: Message):
     await message.answer("Пришлите ответ текстом или отмените регистрацию через /cancel.")
 
 
+async def submit_help(message: Message, state: FSMContext, sessions):
+    await state.clear()
+    async with sessions() as session:
+        profile = await repository.student_profile(session, message.from_user.id)
+    if not profile:
+        await message.answer("Сначала зарегистрируйтесь через /register.")
+        return
+    student, group = profile
+    surname = student.full_name.split()[0]
+    example = f"{group.course_code}_lab01_{latin_name(surname)}_{group.code}.zip"
+    await message.answer(
+        "Пришлите ZIP до 10 МБ или публичную HTTPS-ссылку на ZIP до 20 МБ.\n"
+        f"Пример имени для первой работы\n{example}\n"
+        f"Можно указать фамилию кириллицей — {surname}. Замените lab01 на номер задания."
+    )
+
+
+def is_work_file(message: Message, is_admin: bool):
+    if not message.document:
+        return False
+    # После /cancel таблица преподавателя не должна попасть в приём работ.
+    filename = (message.document.file_name or "").lower()
+    return not (is_admin and filename.endswith((".csv", ".xlsx")))
+
+
+async def receive_work(message: Message, sessions, settings):
+    async with sessions() as session:
+        profile = await repository.student_profile(session, message.from_user.id)
+    if not profile:
+        await message.answer("Сначала зарегистрируйтесь через /register.")
+        return
+
+    student, group = profile
+    submitted_at = message.date.astimezone(settings.timezone).replace(tzinfo=None)
+    try:
+        if message.document:
+            name = parse_work_name(message.document.file_name or "", message.document.mime_type)
+            limit = MAX_SIZE
+        else:
+            name, data = await download_link(message.text, settings.direct_hosts)
+            limit = LINK_LIMIT
+
+        if name.group != group.code or name.course != group.course_code:
+            raise WorkError(f"Ваша группа — {group.code}, курс — {group.course_code}. Исправьте имя файла.")
+        surname = student.full_name.split()[0]
+        if name.surname.casefold() not in {surname.casefold(), latin_name(surname).casefold()}:
+            raise WorkError(f"В имени ZIP укажите свою фамилию — {surname} или {latin_name(surname)}.")
+
+        async with sessions() as session:
+            lab = await repository.find_lab(session, group, name.number)
+        if not lab:
+            raise WorkError(f"Задания {name.number} у вашей группы нет. Проверьте номер.")
+
+        if message.document:
+            data = await download_document(message.bot, message.document)
+        work = await save_work(
+            sessions, settings.uploads_dir, student.id, lab, name, submitted_at, data, limit
+        )
+    except WorkError as error:
+        await message.answer(str(error))
+        return
+
+    result = "⚠️ Работа принята с опозданием" if work.is_late else "✅ Работа принята в срок"
+    await message.answer(f"{result}. Задание {lab.number}, дедлайн {lab.deadline:%d.%m.%Y}.")
+
+
 def create_router() -> Router:
     router = Router()
+    router.message.register(submit_help, Command("submit"))
+    router.message.register(receive_work, StateFilter(None), is_work_file)
+    router.message.register(receive_work, StateFilter(None), F.text.regexp(r"(?i)https?://", mode="search"))
     router.message.register(start_registration, Command("register"))
     router.message.register(choose_group, Registration.group, F.text)
     router.message.register(type_name, Registration.name, F.text)

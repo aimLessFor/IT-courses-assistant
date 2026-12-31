@@ -5,7 +5,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bot.db.models import Group, Lab, Student
+from bot.db.models import Group, Lab, Student, Submission
 from bot.services.parser import LabRow, StudentRow, TableError
 
 
@@ -97,3 +97,28 @@ async def register_student(session, group_id, student_id, telegram_id, now: date
     if not name:
         raise RegistrationError("ФИО недоступно в этой группе или уже выбрано.")
     return name
+
+
+async def student_profile(session: AsyncSession, telegram_id: int):
+    query = select(Student, Group).join(Group).where(Student.telegram_id == telegram_id)
+    return (await session.execute(query)).first()
+
+
+async def find_lab(session: AsyncSession, group: Group, number: str):
+    query = select(Lab).filter_by(group_id=group.id, course_code=group.course_code, number=number)
+    return await session.scalar(query)
+
+
+def add_submission(session, student_id, lab, path, submitted_at):
+    # Дедлайн действует до конца указанного дня по времени курса.
+    late = submitted_at.date() > lab.deadline
+    work = Submission(
+        student_id=student_id,
+        lab_id=lab.id,
+        file_path=path,
+        submitted_at=submitted_at,
+        is_late=late,
+        status="опоздание" if late else "в срок",
+    )
+    session.add(work)
+    return work

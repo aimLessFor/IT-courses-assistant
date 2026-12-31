@@ -144,3 +144,42 @@ def parse_table(name, data, kind, default_course="PY", mime=None):
     if not result:
         raise TableError("В таблице есть заголовок, но нет данных.")
     return result
+
+
+class WorkError(ValueError):
+    """Сообщение для студента, если работу нельзя принять."""
+
+
+class WorkName(BaseModel):
+    course: str
+    number: str
+    surname: str
+    group: str
+
+
+ZIP_NAME = re.compile(
+    r"(?P<course>[A-Z][A-Z0-9]{0,11})_"
+    r"(?P<number>lab(?:0[1-9]|[1-9][0-9]{1,2}))_"
+    r"(?P<surname>[А-Яа-яЁёA-Za-z'’-]{1,100})_"
+    r"(?P<group>[0-9A-ZА-ЯЁ-]{1,24})\.(?i:zip)"
+)
+ZIP_TYPES = {"application/zip", "application/x-zip-compressed", "application/x-zip",
+             "application/octet-stream"}
+
+
+def parse_work_name(filename: str, mime: str | None = None) -> WorkName:
+    match = ZIP_NAME.fullmatch(filename)
+    if not match:
+        raise WorkError("Проверьте имя архива. Пример — PY_lab01_Ivanov_09-615.zip.")
+    if mime and mime.split(";")[0].strip().lower() not in ZIP_TYPES:
+        raise WorkError("Ожидается ZIP. Проверьте тип файла и доступ по ссылке.")
+    return WorkName(**match.groupdict())
+
+
+def latin_name(surname: str) -> str:
+    # Допускаем оба варианта написания, например Иванов и Ivanov.
+    letters = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    latin = "a b v g d e e zh z i y k l m n o p r s t u f kh ts ch sh shch _ y _ e yu ya".split()
+    mapping = dict(zip(letters, latin, strict=True))
+    result = "".join(mapping.get(char, char) for char in surname.lower())
+    return result.replace("_", "").title()
