@@ -11,3 +11,8 @@ defusedxml>=0.7.1,<1
 aiohttp>=3.12,<4
 yarl>=1.17,<2
 APScheduler>=3.11,<4
+--only-binary=pandas,matplotlib,numpy
+pandas>=2.2.3,<4; python_version < "3.14"
+pandas>=2.3.3,<4; python_version >= "3.14"
+matplotlib>=3.9,<4; python_version < "3.14"
+matplotlib>=3.10.7,<4; python_version >= "3.14"

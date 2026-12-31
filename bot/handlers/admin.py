@@ -19,6 +19,9 @@ async def admin_menu(message: Message, state: FSMContext):
         "1. /students — загрузить список студентов\n"
         "2. /labs — загрузить дедлайны\n"
         "3. /broadcast — разослать материалы\n"
+        "4. /attendance — отметить посещаемость\n"
+        "5. /attendance_stats — аналитика и график\n"
+        "6. /report — выгрузить отчёт\n"
         "/cancel — отменить действие"
     )
 

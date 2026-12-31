@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from bot.config import Settings, load_settings
 from bot.connection import ConnectionFailed, connect, create_session
 from bot.db.database import create_engine, create_tables
-from bot.handlers import admin, common, mailing, student
+from bot.handlers import admin, attendance, common, mailing, student
 from bot.middlewares.auth import PrivateChat
 from bot.middlewares.logging import EventLog, setup_logging
 from bot.services.mailing import restore_queue, send_due
@@ -24,7 +24,8 @@ def create_dispatcher(settings: Settings) -> Dispatcher:
     dp.message.outer_middleware(EventLog())
     dp.callback_query.outer_middleware(EventLog())
     dp.include_routers(
-        common.create_router(), admin.create_router(), mailing.create_router(), student.create_router()
+        common.create_router(), admin.create_router(), mailing.create_router(),
+        attendance.create_router(), student.create_router(),
     )
     return dp
 

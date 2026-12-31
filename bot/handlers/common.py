@@ -40,6 +40,9 @@ async def help_command(message: Message, is_admin: bool):
             "/students — загрузить студентов",
             "/labs — загрузить дедлайны",
             "/broadcast — разослать материалы",
+            "/attendance — отметить посещаемость",
+            "/посещаемость 09-615 — статистика и график",
+            "/report — выгрузить отчёт",
         ])
     await message.answer("\n".join(commands))
 
