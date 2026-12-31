@@ -26,7 +26,7 @@ def calendar_buttons(month):
             button(str(day), f"day:{first:%Y-%m}-{day:02}") if day else button("·", "noop")
             for day in week
         ])
-    rows.append([button("Отмена", "cancel")])
+    rows.append([button("Сегодня", "today"), button("Отмена", "cancel")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -43,7 +43,12 @@ def student_buttons(students, present, page):
         arrows.append(button("→", f"page:{page + 1}"))
     if arrows:
         rows.append(arrows)
-    rows.append([button("Сохранить", "save"), button("Отмена", "cancel")])
+    if len(present) == len(students):
+        rows.append([button("Снять все отметки", "none")])
+    else:
+        rows.append([button("Отметить всех", "all")])
+    rows.append([button(f"Сохранить · {len(present)} из {len(students)}", "save"),
+                 button("Отмена", "cancel")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

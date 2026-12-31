@@ -10,12 +10,13 @@ from bot.main import create_dispatcher
 
 
 @pytest_asyncio.fixture
-async def chat(tmp_path, monkeypatch):
+async def chat(tmp_path, monkeypatch, sessions):
     # Telegram заменяем локальным сбором ответов, обработчики работают как при запуске.
     monkeypatch.setenv("BOT_TOKEN", "123456:test")
     monkeypatch.setenv("ADMIN_IDS", "77")
     settings = load_settings(tmp_path)
     dp = create_dispatcher(settings)
+    dp["sessions"] = sessions
 
     async with Bot(settings.token.get_secret_value()) as bot:
         bot.session.make_request = AsyncMock(return_value=True)

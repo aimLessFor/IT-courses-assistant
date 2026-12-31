@@ -1,35 +1,66 @@
 import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.config import Settings
-from bot.db.repository import save_labs, save_students
+from bot.db.repository import group_counts, save_labs, save_students
+from bot.handlers.common import teacher_home
 from bot.middlewares.auth import AdminOnly
 from bot.services.parser import TableError, check_file, parse_table
+from bot.services.stats import split_stats
 from bot.states.registration import Upload
+from scripts.create_examples import create_examples
 
 
-async def admin_menu(message: Message, state: FSMContext):
+async def admin_menu(message, state, sessions):
     await state.clear()
-    await message.answer(
-        "Меню преподавателя. Доступ подтверждён.\n"
-        "1. /students — загрузить список студентов\n"
-        "2. /labs — загрузить дедлайны\n"
-        "3. /broadcast — разослать материалы\n"
-        "4. /attendance — отметить посещаемость\n"
-        "5. /attendance_stats — аналитика и график\n"
-        "6. /report — выгрузить отчёт\n"
-        "/cancel — отменить действие"
+    await teacher_home(message, sessions)
+
+
+async def groups(message, sessions):
+    async with sessions() as session:
+        counts = await group_counts(session)
+    if not counts:
+        await message.answer("Групп пока нет. Нажмите «👥 Студенты» и загрузите список.")
+        return
+    lines = ["📚 Группы и регистрация"]
+    for code, course, total, registered, labs in counts:
+        lines.append(f"\n{course} · {code}\nЗарегистрированы — {registered} из {total}  ·  Заданий — {labs}")
+    for part in split_stats(lines):
+        await message.answer(part)
+
+
+def make_template(name):
+    # Всегда используем вымышленные данные, даже если локальный пример уже изменён.
+    with TemporaryDirectory() as folder:
+        create_examples(Path(folder))
+        return (Path(folder) / name).read_bytes()
+
+
+async def send_template(callback, state):
+    kind = callback.data.split(":")[1]
+    data = await state.get_data()
+    if (await state.get_state() != Upload.file or kind != data.get("kind")
+            or callback.message.message_id != data.get("panel")):
+        await callback.answer("Снова откройте загрузку через меню.", show_alert=True)
+        return
+    await callback.answer()
+    name = "students.xlsx" if kind == "students" else "labs_deadlines.csv"
+    file = await asyncio.to_thread(make_template, name)
+    await callback.message.answer_document(
+        BufferedInputFile(file, filename=name),
+        caption="Замените примеры своими данными и пришлите документ в этот чат. Заголовки оставьте.",
     )
 
 
 async def ask_file(message: Message, command: CommandObject, state: FSMContext):
     await state.clear()
     await state.set_state(Upload.file)
-    await state.update_data(kind=command.command)
     if command.command == "students":
         text = (
             "Пришлите CSV или XLSX со столбцами group, full_name.\n"
@@ -40,7 +71,13 @@ async def ask_file(message: Message, command: CommandObject, state: FSMContext):
             "Пришлите labs_deadlines.csv со столбцами course_code, lab_number, title, deadline.\n"
             "Пример строки\nPY,lab01,Списки,2027-02-01"
         )
-    await message.answer(text + "\nМаксимум 10 МБ. Для отмены — /cancel.")
+    label = "Скачать пример XLSX" if command.command == "students" else "Скачать пример CSV"
+    button = InlineKeyboardButton(text=label, callback_data=f"sample:{command.command}")
+    panel = await message.answer(
+        text + "\nМаксимум 10 МБ. Для отмены — /cancel.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]),
+    )
+    await state.update_data(kind=command.command, panel=panel.message_id)
 
 
 async def upload_file(message: Message, state: FSMContext, sessions, settings: Settings):
@@ -62,7 +99,7 @@ async def upload_file(message: Message, state: FSMContext, sessions, settings: S
                 result += "\nГруппы в файле — " + ", ".join(codes[:10])
                 if len(codes) > 10:
                     result += f" и ещё {len(codes) - 10}"
-                result += ". Для регистрации — /register."
+                result += ". Для регистрации — /register.\nДобавьте задания через «📅 Дедлайны»."
             else:
                 count = await save_labs(session, rows)
                 result = f"Добавлено или обновлено заданий по группам — {count}."
@@ -83,6 +120,8 @@ def create_router() -> Router:
     router.message.middleware(AdminOnly())
     router.callback_query.middleware(AdminOnly())
     router.message.register(admin_menu, Command("admin"))
+    router.message.register(groups, Command("groups"))
+    router.callback_query.register(send_template, F.data.in_({"sample:students", "sample:labs"}))
     router.message.register(ask_file, Command("students", "labs"))
     router.message.register(upload_file, Upload.file, F.document)
     router.message.register(remind_file, Upload.file, ~F.text.startswith("/"))

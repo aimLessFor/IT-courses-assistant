@@ -1,4 +1,5 @@
 from datetime import datetime
+from html import escape
 
 from aiogram import F, Router
 from aiogram.filters import Command, StateFilter
@@ -6,7 +7,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from bot.db import repository
-from bot.keyboards.student_kb import PAGE_SIZE, group_list, student_list
+from bot.keyboards.menu import menu
+from bot.keyboards.student_kb import PAGE_SIZE, group_list, student_list, work_list
 from bot.services.downloader import download_document, download_link
 from bot.services.parser import MAX_SIZE, WorkError, latin_name, parse_work_name
 from bot.services.stats import split_stats, student_stats
@@ -19,7 +21,8 @@ async def start_registration(message: Message, state: FSMContext, sessions, is_a
     async with sessions() as session:
         student = await repository.find_student(session, message.from_user.id)
     if student:
-        await message.answer(f"Вы уже зарегистрированы. ФИО — {student.full_name}.")
+        await message.answer(f"Вы уже зарегистрированы. ФИО — {student.full_name}.",
+                             reply_markup=menu(registered=True))
         return
     async with sessions() as session:
         groups = await repository.list_groups(session)
@@ -102,8 +105,9 @@ async def type_name(message: Message, state: FSMContext, sessions, settings):
     try:
         text = await finish_registration(state, sessions, settings, student.id, message.from_user.id)
     except repository.RegistrationError as error:
-        text = str(error)
-    await message.answer(text)
+        await message.answer(str(error))
+        return
+    await message.answer(text, reply_markup=menu(registered=True))
 
 
 async def press_button(callback: CallbackQuery, state: FSMContext, sessions, settings):
@@ -131,7 +135,8 @@ async def press_button(callback: CallbackQuery, state: FSMContext, sessions, set
         return
 
     await callback.answer()
-    await callback.message.edit_text(text)
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.answer(text, reply_markup=menu(registered=True))
 
 
 async def old_button(callback: CallbackQuery):
@@ -150,21 +155,63 @@ async def show_stats(message: Message, sessions, settings):
         await message.answer(part)
 
 
+def archive_name(student, group, number):
+    surname = latin_name(student.full_name.split()[0])
+    return f"{group.course_code}_{number}_{surname}_{group.code}.zip"
+
+
 async def submit_help(message: Message, state: FSMContext, sessions):
     await state.clear()
     async with sessions() as session:
         profile = await repository.student_profile(session, message.from_user.id)
-    if not profile:
-        await message.answer("Сначала зарегистрируйтесь через /register.")
+        if not profile:
+            await message.answer("Сначала зарегистрируйтесь через /register.")
+            return
+        student, group = profile
+        labs = await repository.student_labs(session, student, group)
+    if not labs:
+        await message.answer("Для вашей группы пока нет заданий. Уточните сроки у преподавателя.")
         return
-    student, group = profile
-    surname = student.full_name.split()[0]
-    example = f"{group.course_code}_lab01_{latin_name(surname)}_{group.code}.zip"
+    first = next((lab for lab, passed in labs if not passed), labs[0][0])
+    example = archive_name(student, group, first.number)
     await message.answer(
-        "Пришлите ZIP до 10 МБ или публичную HTTPS-ссылку на ZIP до 20 МБ.\n"
-        f"Пример имени для первой работы\n{example}\n"
-        f"Можно указать фамилию кириллицей — {surname}. Замените lab01 на номер задания."
+        "📤 Сдача работы\n\nВыберите задание для подсказки или сразу отправьте ZIP до 10 МБ "
+        "либо публичную HTTPS-ссылку на ZIP до 20 МБ.\n\n"
+        f"Пример имени для {first.number}\n<code>{escape(example)}</code>\n"
+        "Фамилию можно написать кириллицей. ✅ — работа уже сдана.",
+        parse_mode="HTML", reply_markup=work_list(labs),
     )
+
+
+async def work_button(callback, sessions, state):
+    if await state.get_state():
+        await callback.answer("Завершите текущее действие или нажмите «✖ Отмена».", show_alert=True)
+        return
+    _, action, number = callback.data.split(":")
+    value = int(number)
+    async with sessions() as session:
+        profile = await repository.student_profile(session, callback.from_user.id)
+        if not profile:
+            await callback.answer("Сначала зарегистрируйтесь через /register.", show_alert=True)
+            return
+        student, group = profile
+        labs = await repository.student_labs(session, student, group)
+    if action == "page" and value * PAGE_SIZE < len(labs):
+        await callback.answer()
+        await callback.message.edit_reply_markup(reply_markup=work_list(labs, value))
+        return
+    for lab, passed in labs:
+        if action == "lab" and lab.id == value:
+            await callback.answer()
+            name = archive_name(student, group, lab.number)
+            hint = "Работа уже сдана. Новая версия сохранится отдельно." if passed else "Отправьте архив в этот чат."
+            await callback.message.answer(
+                f"<b>{lab.number} · {escape(lab.title)}</b>\nСрок сдачи — {lab.deadline:%d.%m.%Y}\n\n"
+                f"Имя архива\n<code>{escape(name)}</code>\n\n{hint}",
+                parse_mode="HTML",
+            )
+            return
+    await callback.answer("Задание недоступно. Обновите список через /submit.", show_alert=True)
 
 
 def is_work_file(message: Message, is_admin: bool):
@@ -216,6 +263,10 @@ async def receive_work(message: Message, sessions, settings):
     await message.answer(f"{result}. Задание {lab.number}, дедлайн {lab.deadline:%d.%m.%Y}.")
 
 
+async def unknown_text(message):
+    await message.answer("Выберите действие на клавиатуре. Чтобы открыть её, отправьте /menu.")
+
+
 def create_router() -> Router:
     router = Router()
     router.message.register(show_stats, Command("stats"))
@@ -227,7 +278,9 @@ def create_router() -> Router:
     router.message.register(type_name, Registration.name, F.text)
     router.message.register(remind_text, Registration.group)
     router.message.register(remind_text, Registration.name)
+    router.message.register(unknown_text, StateFilter(None), F.text)
     router.callback_query.register(group_button, F.data.regexp(r"^reg:groups?:[0-9]{1,10}$"))
+    router.callback_query.register(work_button, F.data.regexp(r"^work:(lab|page):[0-9]{1,10}$"))
     buttons = F.data.regexp(r"^(student|page):[0-9]{1,10}$")
     router.callback_query.register(press_button, Registration.name, buttons)
     router.callback_query.register(old_button, buttons)

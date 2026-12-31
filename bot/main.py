@@ -13,6 +13,7 @@ from bot.connection import ConnectionFailed, connect, create_session
 from bot.db.database import create_engine, create_tables
 from bot.handlers import admin, attendance, common, mailing, student
 from bot.middlewares.auth import PrivateChat
+from bot.middlewares.menu import MenuButtons
 from bot.middlewares.logging import EventLog, setup_logging
 from bot.services.mailing import restore_queue, send_due
 
@@ -22,6 +23,7 @@ def create_dispatcher(settings: Settings) -> Dispatcher:
     dp.message.outer_middleware(PrivateChat())
     dp.callback_query.outer_middleware(PrivateChat())
     dp.message.outer_middleware(EventLog())
+    dp.message.outer_middleware(MenuButtons())
     dp.callback_query.outer_middleware(EventLog())
     dp.include_routers(
         common.create_router(), admin.create_router(), mailing.create_router(),

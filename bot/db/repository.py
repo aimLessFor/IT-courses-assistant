@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -127,3 +127,28 @@ def add_submission(session, student_id, lab, path, submitted_at):
     )
     session.add(work)
     return work
+
+
+async def group_counts(session):
+    labs = (
+        select(func.count(Lab.id)).where(Lab.group_id == Group.id)
+        .correlate(Group).scalar_subquery()
+    )
+    query = (
+        select(Group.code, Group.course_code, func.count(Student.id).label("total"),
+               func.count(Student.telegram_id).label("registered"), labs.label("labs"))
+        .join(Student).group_by(Group.id).order_by(Group.course_code, Group.code)
+    )
+    return (await session.execute(query)).all()
+
+
+async def student_labs(session, student, group):
+    # Несколько попыток по одной работе дают одну отметку о сдаче.
+    passed = select(Submission.id).where(
+        Submission.student_id == student.id, Submission.lab_id == Lab.id
+    ).exists()
+    query = (
+        select(Lab, passed).where(Lab.group_id == group.id, Lab.course_code == group.course_code)
+        .order_by(Lab.deadline, Lab.number)
+    )
+    return (await session.execute(query)).all()

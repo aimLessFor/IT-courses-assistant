@@ -1,18 +1,100 @@
+from datetime import datetime
+
 from aiogram import Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from bot.db import repository
+from bot.keyboards.menu import menu
+from bot.services.stats import split_stats
 
-async def start(message: Message, is_admin: bool, state: FSMContext):
-    await state.clear()
-    role = "преподаватель" if is_admin else "студент"
-    first_step = "/admin — меню преподавателя" if is_admin else "/register — регистрация в группе"
+
+async def teacher_home(message, sessions):
+    async with sessions() as session:
+        groups = await repository.group_counts(session)
+    total = sum(row.total for row in groups)
+    registered = sum(row.registered for row in groups)
+    if not groups:
+        hint = "Начните с «👥 Студенты». Скачайте пример списка и отправьте заполненный файл."
+    elif any(row.labs == 0 for row in groups):
+        hint = "Есть группы без заданий. Загрузите расписание через «📅 Дедлайны»."
+    else:
+        hint = "Откройте «📚 Группы», чтобы проверить регистрацию и число заданий."
     await message.answer(
-        "Привет! Я ассистент по ИТ-курсам.\n"
-        f"Ваша роль — {role}.\n{first_step}\n"
-        "Список команд доступен через /help."
+        "Ассистент по ИТ-курсам · преподаватель\nДоступ подтверждён.\n\n"
+        f"Групп — {len(groups)}\nВ списках — {total}\nЗарегистрированы — {registered}\n\n"
+        f"{hint}\n\nВсе команды — /help",
+        reply_markup=menu(teacher=True),
     )
+
+
+async def student_home(message, sessions, settings, is_admin):
+    today = datetime.now(settings.timezone).date()
+    async with sessions() as session:
+        profile = await repository.student_profile(session, message.from_user.id)
+        if profile:
+            student, group = profile
+            assignments = await repository.student_labs(session, student, group)
+    title = "Ассистент по ИТ-курсам · студент"
+    if profile:
+        done = sum(passed for _, passed in assignments)
+        upcoming = [lab for lab, passed in assignments if not passed and lab.deadline >= today]
+        late = len(assignments) - done - len(upcoming)
+        lines = [title, "", student.full_name, f"{group.code} · {group.course_code}"]
+        if assignments:
+            lines.append(f"Сдано работ — {done} из {len(assignments)}")
+            if upcoming:
+                lab = upcoming[0]
+                lines.append(f"\nБлижайший срок · {lab.deadline:%d.%m.%Y}\n{lab.number} · {lab.title}")
+            if late:
+                lines.append(f"Срок прошёл для заданий — {late}. Их ещё можно сдать.")
+            if done == len(assignments):
+                lines.append("Все задания сданы!")
+        else:
+            lines.append("Преподаватель ещё не загрузил задания.")
+    else:
+        lines = [title, "", "Нажмите «📝 Регистрация», выберите группу и своё ФИО.",
+                 "Если группы нет, уточните у преподавателя, загружен ли список."]
+    if is_admin:
+        lines.append("\n«🏠 Меню» вернёт вас в раздел преподавателя.")
+    lines.append(f"\nTelegram ID — {message.from_user.id} · /help")
+    await message.answer("\n".join(lines), reply_markup=menu(registered=bool(profile)))
+
+
+async def start(message: Message, is_admin: bool, state: FSMContext, sessions, settings):
+    await state.clear()
+    if is_admin:
+        await teacher_home(message, sessions)
+    else:
+        await student_home(message, sessions, settings, is_admin)
+
+
+async def open_student(message, state, sessions, settings, is_admin):
+    await state.clear()
+    await student_home(message, sessions, settings, is_admin)
+
+
+async def deadlines(message, sessions, settings):
+    today = datetime.now(settings.timezone).date()
+    async with sessions() as session:
+        profile = await repository.student_profile(session, message.from_user.id)
+        if not profile:
+            await message.answer("Сначала зарегистрируйтесь через /register.")
+            return
+        labs = await repository.student_labs(session, *profile)
+    pending = [lab for lab, passed in labs if not passed]
+    if not pending:
+        await message.answer("Все задания сданы!" if labs else "Заданий пока нет.")
+        return
+    lines = ["Осталось сдать"]
+    for lab in pending:
+        days = (lab.deadline - today).days
+        label = "срок прошёл" if days < 0 else {0: "сегодня", 1: "завтра"}.get(days, "")
+        suffix = f" · {label}" if label else ""
+        lines.append(f"{lab.deadline:%d.%m.%Y}{suffix}\n{lab.number} · {lab.title}")
+    for part in split_stats(lines):
+        await message.answer(part)
 
 
 async def show_id(message: Message):
@@ -20,29 +102,28 @@ async def show_id(message: Message):
 
 
 async def cancel(message: Message, state: FSMContext):
+    active = await state.get_state()
     await state.clear()
-    await message.answer("Действие отменено. Доступные команды — /help.")
+    await message.answer("Действие отменено. Выберите следующий шаг в меню." if active
+                         else "Нет незавершённых действий. Главное меню — /menu.")
 
 
 async def help_command(message: Message, is_admin: bool):
     commands = [
-        "/start — приветствие",
-        "/id — узнать свой Telegram ID",
-        "/register — зарегистрироваться в группе",
-        "/submit — как сдать лабораторную работу",
-        "/stats — мои работы и ближайшие сроки",
-        "/cancel — отменить текущее действие",
-        "/help — список команд",
+        "Навигация", "/menu — открыть главное меню", "/id — узнать Telegram ID",
+        "/cancel — отменить текущее действие", "",
+        "Студент", "/register — выбрать группу и ФИО", "/profile — мой профиль",
+        "/submit — выбрать задание и узнать имя ZIP", "/stats — мои работы",
+        "/deadlines — сроки несданных работ",
     ]
     if is_admin:
         commands.extend([
-            "/admin — меню преподавателя",
-            "/students — загрузить студентов",
-            "/labs — загрузить дедлайны",
-            "/broadcast — разослать материалы",
-            "/attendance — отметить посещаемость",
-            "/посещаемость 09-615 — статистика и график",
-            "/report — выгрузить отчёт",
+            "", "Преподаватель", "/admin — меню преподавателя", "/groups — сводка по группам",
+            "/students — загрузить студентов", "/labs — загрузить дедлайны",
+            "/broadcast — разослать материалы", "/attendance — отметить посещаемость",
+            "/attendance_stats — выбрать группу для аналитики",
+            "/посещаемость 09-615 — статистика и график", "/report — выгрузить отчёт",
+            "/student — открыть меню студента",
         ])
     await message.answer("\n".join(commands))
 
@@ -50,7 +131,10 @@ async def help_command(message: Message, is_admin: bool):
 def create_router() -> Router:
     router = Router()
     router.message.register(start, CommandStart())
+    router.message.register(start, Command("menu"))
+    router.message.register(open_student, Command("student", "profile"))
+    router.message.register(deadlines, Command("deadlines"))
     router.message.register(show_id, Command("id"))
-    router.message.register(help_command, Command("help"))
     router.message.register(cancel, Command("cancel"))
+    router.message.register(help_command, Command("help"))
     return router

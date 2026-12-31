@@ -161,7 +161,11 @@ async def mark_students(message, state, sessions, data, action, value):
             reply_markup=export_buttons(group.id, day),
         )
         return
-    if action == "student":
+    if action == "all":
+        present = {student.id for student in students}
+    elif action == "none":
+        present.clear()
+    elif action == "student":
         start = page * PAGE_SIZE
         if not any(s.id == int(value) for s in students[start:start + PAGE_SIZE]):
             return
@@ -169,6 +173,8 @@ async def mark_students(message, state, sessions, data, action, value):
     elif action == "page" and int(value) * PAGE_SIZE < len(students) and int(value) != page:
         page = int(value)
     else:
+        return
+    if page == data["page"] and present == data["present"]:
         return
     await message.edit_reply_markup(reply_markup=student_buttons(students, present, page))
     await state.update_data(present=present, page=page)
@@ -188,9 +194,13 @@ async def press(callback, state, sessions, settings):
         await message.edit_text("Изменения отменены.")
     elif step == Journal.group and action in ("group", "groups"):
         await choose_group(message, state, sessions, settings, data, action, int(value))
+    elif step == Journal.calendar and action == "today":
+        today = datetime.now(settings.timezone).date()
+        data["month"] = today.replace(day=1)
+        await choose_date(message, state, sessions, data, "day", today.isoformat())
     elif step == Journal.calendar and action in ("month", "day"):
         await choose_date(message, state, sessions, data, action, value)
-    elif step == Journal.marks and action in ("student", "page", "save"):
+    elif step == Journal.marks and action in ("student", "page", "save", "all", "none"):
         await mark_students(message, state, sessions, data, action, value)
 
 
@@ -205,6 +215,6 @@ def create_router():
         r"^att:(report:[0-9]{1,10}|daily:[0-9]{1,10}:[0-9-]{10})$"
     ))
     router.callback_query.register(press, F.data.regexp(
-        r"^att:((group|groups|student|page):[0-9]{1,10}|(day|month):[0-9-]{10}|cancel|noop|save)$"
+        r"^att:((group|groups|student|page):[0-9]{1,10}|(day|month):[0-9-]{10}|cancel|noop|save|all|none|today)$"
     ))
     return router
