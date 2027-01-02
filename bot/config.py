@@ -1,6 +1,7 @@
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import dotenv_values
@@ -17,6 +18,7 @@ class Settings(BaseModel):
     uploads_dir: Path
     log_path: Path
     timezone: ZoneInfo
+    panel_url: str = ""
     default_course: str = "PY"
     direct_hosts: frozenset[str] = frozenset()
 
@@ -52,7 +54,15 @@ def load_settings(folder: Path = ROOT) -> Settings:
 
     hosts = (values.get("DIRECT_HOSTS") or "").split(",")
     proxy = (values.get("TELEGRAM_PROXY") or "").strip()
+    panel_url = (values.get("PANEL_URL") or "").strip().rstrip("/")
+    if panel_url:
+        url = urlsplit(panel_url)
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.path or url.query or url.fragment or url.port not in (443, None)):
+            raise ValueError("Для PANEL_URL нужен HTTPS-адрес без пути, например https://panel.example.org.")
+
     return Settings(
+        panel_url=panel_url,
         telegram_proxy=SecretStr(proxy) if proxy else None,
         token=SecretStr(token),
         admin_ids=read_admin_ids(values.get("ADMIN_IDS") or ""),

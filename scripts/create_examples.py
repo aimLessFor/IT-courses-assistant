@@ -40,6 +40,11 @@ def create_examples(folder: Path):
             with ZipFile(path, "x", ZIP_DEFLATED) as archive:
                 archive.writestr("main.py", code)
 
+    demo = folder / "PY_lab06_Volkova_09-615.zip"
+    if not demo.exists():
+        with ZipFile(demo, "x", ZIP_DEFLATED) as archive:
+            archive.writestr("main.py", "print('Demo API')\n")
+
     path = folder / "students.xlsx"
     if path.exists():
         return

@@ -147,3 +147,40 @@ def test_student_without_marks():
     people, days, average = totals(students, marks)
     assert average == 50 and people == [("Анна", 1, 1, 50), ("Вера", 0, 0, None)]
     assert days == [(date(2027, 1, 1), 100), (date(2027, 1, 2), 0)]
+
+
+@pytest.mark.asyncio
+async def test_old_chat_cannot_overwrite_panel(send, sessions, tmp_path):
+    from bot.db.models import Group
+    from bot.panel.data import edit_marks
+
+    await prepare(send, tmp_path)
+    # Панель сохраняет другие отметки после открытия журнала в чате.
+    await send("/attendance", user=77)
+    calendar = await send(user=77, button="att:group:1")
+    day = next(b.callback_data for b in buttons(calendar) if b.text == "1")
+    await send(user=77, button=day)
+    await send(user=77, button="att:student:1")
+    async with sessions.begin() as session:
+        group = await session.get(Group, 1)
+        await edit_marks(session, group, dict(day=day.split(":")[-1], roster=[1, 2, 3],
+                                               previous=None, present=[2, 3]))
+    answer = await send(user=77, button="att:save")
+    assert "измен" in answer.text and "/attendance" in answer.text
+    async with sessions() as session:
+        marked = await session.scalars(select(Attendance.student_id).filter_by(present=True))
+        assert set(marked) == {2, 3}
+
+
+@pytest.mark.asyncio
+async def test_changed_roster_in_chat(send, sessions, tmp_path):
+    from bot.db.models import Student
+
+    await prepare(send, tmp_path)
+    await open_day(send)
+    async with sessions.begin() as session:
+        session.add(Student(group_id=1, full_name="Новый Студент"))
+    answer = await send(user=77, button="att:save")
+    assert "Состав группы" in answer.text and "/attendance" in answer.text
+    async with sessions() as session:
+        assert await session.scalar(select(Attendance.id)) is None

@@ -5,13 +5,15 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile
+from sqlalchemy import text
 
 from bot.db import repository
 from bot.db.models import Group
 from bot.keyboards.attendance import calendar_buttons, export_buttons, student_buttons
 from bot.keyboards.student_kb import PAGE_SIZE, group_list
 from bot.middlewares.auth import AdminOnly
-from bot.services.attendance import get_marks, save_marks, totals
+from bot.services.attendance import get_marks, present_ids, totals, update_marks
+from bot.services.parser import TableError
 from bot.services.charts import attendance_chart
 from bot.services.reports import excel_file, report_data
 from bot.services.stats import split_stats
@@ -135,9 +137,10 @@ async def choose_date(message, state, sessions, data, action, value):
     async with sessions() as session:
         students = await repository.group_students(session, group.id)
         marks = await get_marks(session, group, day)
-    present = {mark.student_id for mark in marks if mark.present}
+    previous = present_ids(marks)
+    present = previous or set()
     await state.set_state(Journal.marks)
-    await state.update_data(day=day, students=students, present=present, page=0)
+    await state.update_data(day=day, students=students, present=present, previous=previous, page=0)
     await message.edit_text(
         f"{group.course_code} · {group.code} · {day:%d.%m.%Y}\n"
         "Нажмите на ФИО, чтобы изменить отметку.\n✅ присутствует   ⬜ отсутствует",
@@ -151,8 +154,15 @@ async def mark_students(message, state, sessions, data, action, value):
     page = data["page"]
     if action == "save":
         group, day = data["group"], data["day"]
-        async with sessions.begin() as session:
-            await save_marks(session, group, day, students, present)
+        roster = {student.id for student in students}
+        try:
+            async with sessions.begin() as session:
+                await session.execute(text("BEGIN IMMEDIATE"))
+                await update_marks(session, group, day, roster, data["previous"], present)
+        except TableError as error:
+            await state.clear()
+            await message.edit_text(f"{error} Откройте /attendance заново.")
+            return
         await state.clear()
         await message.edit_text(
             f"Сохранено · {group.course_code} · {group.code} · {day:%d.%m.%Y}\n"

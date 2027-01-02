@@ -5,13 +5,14 @@ from tempfile import TemporaryDirectory
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
-from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from bot.config import Settings
 from bot.db.repository import group_counts, save_labs, save_students
 from bot.handlers.common import teacher_home
 from bot.middlewares.auth import AdminOnly
-from bot.services.parser import TableError, check_file, parse_table
+from bot.services.downloader import download_document
+from bot.services.parser import TableError, WorkError, check_file, parse_table
 from bot.services.stats import split_stats
 from bot.states.registration import Upload
 from scripts.create_examples import create_examples
@@ -20,6 +21,18 @@ from scripts.create_examples import create_examples
 async def admin_menu(message, state, sessions):
     await state.clear()
     await teacher_home(message, sessions)
+
+
+async def open_panel(message, settings):
+    if not settings.panel_url:
+        await message.answer(
+            "На компьютере откройте Panel.cmd в папке бота. Для демонстрации есть Demo.cmd. "
+            "Для теста внутри Telegram остановите бота и запустите Telegram.cmd. Для постоянного адреса настройте PANEL_URL."
+        )
+        return
+    button = InlineKeyboardButton(text="Открыть панель", web_app=WebAppInfo(url=settings.panel_url))
+    await message.answer("Группы, журнал, сроки и работы в одном окне.",
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
 
 
 async def groups(message, sessions):
@@ -86,9 +99,9 @@ async def upload_file(message: Message, state: FSMContext, sessions, settings: S
     name = file.file_name or ""
     try:
         check_file(name, file.mime_type, file.file_size, kind)
-        content = await message.bot.download(file)
+        content = await download_document(message.bot, file)
         rows = await asyncio.to_thread(
-            parse_table, name, content.getvalue(), kind, settings.default_course, file.mime_type
+            parse_table, name, content, kind, settings.default_course, file.mime_type
         )
         # Вся таблица загружается одной транзакцией.
         async with sessions.begin() as session:
@@ -103,7 +116,7 @@ async def upload_file(message: Message, state: FSMContext, sessions, settings: S
             else:
                 count = await save_labs(session, rows)
                 result = f"Добавлено или обновлено заданий по группам — {count}."
-    except TableError as error:
+    except (TableError, WorkError) as error:
         await message.answer(f"{error}\nИзменения не сохранены. Пришлите исправленный файл или /cancel.")
         return
 
@@ -120,6 +133,7 @@ def create_router() -> Router:
     router.message.middleware(AdminOnly())
     router.callback_query.middleware(AdminOnly())
     router.message.register(admin_menu, Command("admin"))
+    router.message.register(open_panel, Command("panel"))
     router.message.register(groups, Command("groups"))
     router.callback_query.register(send_template, F.data.in_({"sample:students", "sample:labs"}))
     router.message.register(ask_file, Command("students", "labs"))

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import sys
 
 from aiogram import Bot, Dispatcher
@@ -15,6 +16,8 @@ from bot.handlers import admin, attendance, common, mailing, student
 from bot.middlewares.auth import PrivateChat
 from bot.middlewares.menu import MenuButtons
 from bot.middlewares.logging import EventLog, setup_logging
+from bot.panel.server import start_panel
+from bot.panel.tunnel import Tunnel
 from bot.services.mailing import restore_queue, send_due
 
 
@@ -49,10 +52,40 @@ async def main(settings, attempts=3):
                 max_instances=1, coalesce=True,
             )
             scheduler.start()
+            temporary = os.getenv("IT_COURSES_TUNNEL") == "1"
+            panel = None
+            tunnel = Tunnel() if temporary else None
+            monitor = None
             try:
+                if temporary:
+                    settings.panel_url = ""
+                    panel = await start_panel(dp["sessions"], settings, bot, temporary=True)
+                    if panel:
+                        logging.info("Проверяю доступность временного адреса. Ожидайте до минуты.")
+                        try:
+                            settings.panel_url = await tunnel.open(panel.addresses[0][1], panel.config.app.state.instance)
+                        except OSError:
+                            tunnel.close()
+                            logging.warning("Не удалось открыть HTTPS через cloudflared. Чат продолжает работу. "
+                                            "Проверьте сеть и установку cloudflared.")
+                        else:
+                            monitor = asyncio.create_task(tunnel.watch(settings))
+                            logging.info("Mini App подключено. В чате отправьте /panel или /cabinet.")
+                elif settings.panel_url:
+                    panel = await start_panel(dp["sessions"], settings, bot)
+                    if not panel:
+                        settings.panel_url = ""
                 await dp.start_polling(bot, close_bot_session=False)
             finally:
                 scheduler.shutdown(wait=False)
+                if monitor:
+                    monitor.cancel()
+                    await asyncio.gather(monitor, return_exceptions=True)
+                if tunnel:
+                    await asyncio.to_thread(tunnel.close)
+                    settings.panel_url = ""
+                if panel:
+                    await panel.cleanup()
     finally:
         await engine.dispose()
 

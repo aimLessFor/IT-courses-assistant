@@ -3,7 +3,7 @@ from datetime import datetime
 from aiogram import Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from bot.db import repository
 from bot.keyboards.menu import menu
@@ -75,6 +75,16 @@ async def open_student(message, state, sessions, settings, is_admin):
     await student_home(message, sessions, settings, is_admin)
 
 
+async def cabinet(message, settings):
+    if not settings.panel_url:
+        await message.answer("Кабинет пока отключён. Сдать работу можно через /submit, "
+                             "проверить сроки через /deadlines, посмотреть результаты через /stats.")
+        return
+    button = InlineKeyboardButton(text="Открыть кабинет", web_app=WebAppInfo(url=settings.panel_url + "/student"))
+    await message.answer("Личный кабинет · задания, материалы, сдача работ и посещаемость.",
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
+
+
 async def deadlines(message, sessions, settings):
     today = datetime.now(settings.timezone).date()
     async with sessions() as session:
@@ -112,13 +122,13 @@ async def help_command(message: Message, is_admin: bool):
     commands = [
         "Навигация", "/menu — открыть главное меню", "/id — узнать Telegram ID",
         "/cancel — отменить текущее действие", "",
-        "Студент", "/register — выбрать группу и ФИО", "/profile — мой профиль",
+        "Студент", "/cabinet — личный кабинет", "/register — выбрать группу и ФИО", "/profile — мой профиль",
         "/submit — выбрать задание и узнать имя ZIP", "/stats — мои работы",
         "/deadlines — сроки несданных работ",
     ]
     if is_admin:
         commands.extend([
-            "", "Преподаватель", "/admin — меню преподавателя", "/groups — сводка по группам",
+            "", "Преподаватель", "/admin — меню преподавателя", "/panel — открыть Mini App", "/groups — сводка по группам",
             "/students — загрузить студентов", "/labs — загрузить дедлайны",
             "/broadcast — разослать материалы", "/attendance — отметить посещаемость",
             "/attendance_stats — выбрать группу для аналитики",
@@ -133,6 +143,7 @@ def create_router() -> Router:
     router.message.register(start, CommandStart())
     router.message.register(start, Command("menu"))
     router.message.register(open_student, Command("student", "profile"))
+    router.message.register(cabinet, Command("cabinet"))
     router.message.register(deadlines, Command("deadlines"))
     router.message.register(show_id, Command("id"))
     router.message.register(cancel, Command("cancel"))

@@ -4,6 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
 from bot.db.models import Attendance, Student
+from bot.db.repository import group_students
+from bot.services.parser import TableError
 
 
 async def get_marks(session, group, day=None):
@@ -15,6 +17,23 @@ async def get_marks(session, group, day=None):
     if day is not None:
         query = query.where(Attendance.lecture_date == day)
     return list(await session.scalars(query))
+
+
+def present_ids(marks):
+    # Нет занятия и занятие с нулевой явкой — разные состояния.
+    return {m.student_id for m in marks if m.present} if marks else None
+
+
+async def update_marks(session, group, day, roster, previous, present):
+    """Проверка и сохранение выполняются под одной блокировкой записи SQLite."""
+    students = await group_students(session, group.id)
+    ids = {student.id for student in students}
+    if not ids or roster != ids or not present <= ids:
+        raise TableError("Состав группы изменился. Обновите журнал.")
+    current = await get_marks(session, group, day)
+    if present_ids(current) != previous:
+        raise TableError("Отметки уже изменены. Обновите журнал перед записью.")
+    await save_marks(session, group, day, students, present)
 
 
 async def save_marks(session, group, day, students, present):

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>ИТ-курсы · Кабинет преподавателя</title>
+  <!-- telegram -->
+  <link rel="stylesheet" href="/style.css">
+  <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+  <script defer src="/htmx.min.js"></script>
+  <link rel="stylesheet" href="/student.css">
+  <script defer src="/base.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#6c63ff"/><path d="M7 12l11-5 11 5-11 5zM7 18l11 5 11-5M7 24l11 5 11-5" fill="none" stroke="white" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>ИТ-курсы</div>
+    <nav id="nav" aria-label="Основные разделы"></nav>
+    <div class="identity"><b>П</b><div>Преподаватель<small id="mode"></small></div></div>
+  </aside>
+  <main>
+    <header>
+      <span class="mobileBrand">ИТ-курсы</span>
+      <div id="groupPicker"></div>
+      <div class="tools">
+        <span id="demo"></span>
+        <button data-act="refresh" title="Обновить данные" aria-label="Обновить данные"></button>
+        <button id="theme" data-act="theme" title="Сменить тему" aria-label="Сменить тему"></button>
+      </div>
+    </header>
+    <div id="content"><p>Загружаем данные…</p></div>
+  </main>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>Для работы кабинета включите JavaScript.</noscript>
+</body>
+</html>

@@ -10,7 +10,8 @@ from bot.db import repository
 from bot.keyboards.menu import menu
 from bot.keyboards.student_kb import PAGE_SIZE, group_list, student_list, work_list
 from bot.services.downloader import download_document, download_link
-from bot.services.parser import MAX_SIZE, WorkError, latin_name, parse_work_name
+from bot.services.parser import MAX_SIZE, WorkError, parse_work_name
+from bot.services.submission import archive_name, check_assignment
 from bot.services.stats import split_stats, student_stats
 from bot.services.storage import LINK_LIMIT, save_work
 from bot.states.registration import Registration
@@ -155,11 +156,6 @@ async def show_stats(message: Message, sessions, settings):
         await message.answer(part)
 
 
-def archive_name(student, group, number):
-    surname = latin_name(student.full_name.split()[0])
-    return f"{group.course_code}_{number}_{surname}_{group.code}.zip"
-
-
 async def submit_help(message: Message, state: FSMContext, sessions):
     await state.clear()
     async with sessions() as session:
@@ -239,16 +235,7 @@ async def receive_work(message: Message, sessions, settings):
             name, data = await download_link(message.text, settings.direct_hosts)
             limit = LINK_LIMIT
 
-        if name.group != group.code or name.course != group.course_code:
-            raise WorkError(f"Ваша группа — {group.code}, курс — {group.course_code}. Исправьте имя файла.")
-        surname = student.full_name.split()[0]
-        if name.surname.casefold() not in {surname.casefold(), latin_name(surname).casefold()}:
-            raise WorkError(f"В имени ZIP укажите свою фамилию — {surname} или {latin_name(surname)}.")
-
-        async with sessions() as session:
-            lab = await repository.find_lab(session, group, name.number)
-        if not lab:
-            raise WorkError(f"Задания {name.number} у вашей группы нет. Проверьте номер.")
+        lab = await check_assignment(sessions, student, group, name)
 
         if message.document:
             data = await download_document(message.bot, message.document)

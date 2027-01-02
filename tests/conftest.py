@@ -25,6 +25,7 @@ async def send(sessions, tmp_path, monkeypatch):
     monkeypatch.setenv("BOT_TOKEN", "123456:test")
     monkeypatch.setenv("ADMIN_IDS", "77")
     monkeypatch.setenv("DEFAULT_COURSE", "PY")
+    monkeypatch.setenv("PANEL_URL", "")
     monkeypatch.setenv("UPLOADS_DIR", "uploads")
     monkeypatch.setenv("TIMEZONE", "Europe/Moscow")
     monkeypatch.setenv("DIRECT_HOSTS", "files.example.org")

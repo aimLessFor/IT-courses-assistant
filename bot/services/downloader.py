@@ -21,19 +21,19 @@ YANDEX_API = "cloud-api.yandex.net"
 class TelegramFile(BytesIO):
     def write(self, data):
         if self.tell() + len(data) > MAX_SIZE:
-            raise WorkError("Вложение превышает 10 МБ. Можно прислать ссылку на ZIP до 20 МБ.")
+            raise WorkError("Вложение превышает 10 МБ. Уменьшите размер файла.")
         return super().write(data)
 
 
 async def download_document(bot, document):
     if document.file_size and document.file_size > MAX_SIZE:
-        raise WorkError("Вложение превышает 10 МБ. Можно прислать ссылку на ZIP до 20 МБ.")
+        raise WorkError("Вложение превышает 10 МБ. Уменьшите размер файла.")
     try:
         with TelegramFile() as output:
             await bot.download(document, destination=output)
             return output.getvalue()
     except (TelegramAPIError, aiohttp.ClientError, OSError) as error:
-        raise WorkError("Telegram не отдал документ. Отправьте архив ещё раз.") from error
+        raise WorkError("Не удалось скачать документ из Telegram. Отправьте файл ещё раз.") from error
 
 
 def public_socket(address_info):

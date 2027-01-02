@@ -1,0 +1,76 @@
+#demo a{display:flex;align-items:center;color:inherit;text-decoration:none}
+#demo a:hover{text-decoration:underline}
+.student #groupPicker{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.student .intro{grid-template-columns:1.35fr 1fr}
+.progress,.score{min-height:160px;padding:24px;text-align:left}
+.progress{background:linear-gradient(120deg,#4741b6,#685de9);color:white;display:flex;align-items:center;justify-content:space-between;border:0}
+.progress strong,.score strong{display:block;font-size:34px;letter-spacing:-1px;margin:6px 0}
+.progress span{font-size:14px;color:#edebff}
+.progress svg{width:107px;max-width:38%}
+.progress circle{stroke-width:7;fill:none;stroke-linecap:round}
+.progress text{font-weight:700;font-size:18px}
+.score{display:block;justify-content:stretch}
+.score .row{font-size:18px}
+.score strong{color:var(--ok)}
+.score:hover{border-color:var(--accent)}
+.student article{padding:18px 0 0;overflow-wrap:anywhere}
+.student article+article{border-top:1px solid var(--line);margin-top:19px}
+.student article h3{margin:5px 0}
+.student article p{white-space:pre-wrap;color:var(--ink);font-size:15px}
+.student article button,.student .card>.btn{margin-top:15px}
+.student article a{color:var(--accent)}
+.task{display:flex;align-items:center;justify-content:flex-start;gap:14px;text-align:left;width:100%;padding:17px 0;font-size:15px}
+.task+.task{border-top:1px solid var(--line)}
+.task:last-child{padding-bottom:0}
+.task .symbol{flex-shrink:0}
+.taskName{flex:1;min-width:0;overflow-wrap:anywhere}
+.taskName small{margin-top:3px;font-weight:400}
+.task>svg{color:var(--dim)}
+.student .filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.student .filters button{margin:0 4px 5px 0}
+.student .signup{max-width:480px;margin:6vh auto}
+.signup h1{margin-top:15px}
+.signup label{display:grid;gap:6px;margin:18px 0}
+.signup button{width:100%;margin-top:12px}
+.student .warning{color:var(--warn)}
+.student dialog select{width:100%}
+.student dialog ul{max-height:150px;overflow:auto}
+.student dialog .icon{flex-shrink:0}
+.student #filename{font-family:monospace;font-size:14px}
+.student #submit label:first-child{margin-bottom:4px}
+.student h1{overflow-wrap:anywhere}
+.student dialog{overflow:auto}
+@supports not (inset:0){
+  .taskName{margin-right:8px}
+  .task>.badge{margin-right:4px}
+}
+@media(max-width:900px){
+  .student nav{grid-template-columns:repeat(4,1fr)}
+}
+@media(max-width:710px){
+  .student .intro{grid-template-columns:1fr}
+  .student .progress,.student .score{min-height:0;padding:19px}
+  .student .score{display:grid;grid-template-columns:auto auto;align-items:center}
+  .student .score strong{font-size:25px;text-align:right;grid-column:2;grid-row:1/3;margin:0}
+  .student .score .row{font-size:16px;margin-bottom:3px}
+  .student .score svg{display:none}
+  .progress svg{width:88px}
+  .progress strong{font-size:29px;margin:2px 0}
+  .student .card>.btn{width:100%}
+  .student .filters{gap:0}
+  .student .filters button{font-size:12px;min-height:38px;padding:7px 10px}
+  .student .task{font-size:14px;gap:9px}
+  .task .symbol{width:32px;height:32px}
+  .student .taskName small{font-size:12px}
+  .student .title h1{font-size:23px}
+  .student #groupPicker{font-size:13px}
+  .student .title{margin-bottom:15px}
+}
+@media(max-width:390px){
+  .student .task>.symbol{display:none}
+  .student .filters button{padding:6px 7px;font-size:11px}
+  .student #demo{font-size:11px}
+  .student .score small{font-size:11px}
+  #groupPicker select{max-width:35vw}
+  .student .score strong{font-size:21px}
+}

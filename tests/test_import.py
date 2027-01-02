@@ -88,3 +88,18 @@ async def test_update_labs(sessions, tmp_path):
         assert [lab.id for lab in records] == original
         changed = [lab.deadline for lab in records if lab.number == "lab01"]
         assert changed == [date(2027, 3, 5)] * 2
+
+
+@pytest.mark.asyncio
+async def test_import_limits_actual_file_size(send, tmp_path, sessions, monkeypatch):
+    # Даже если размер из сообщения ещё укладывается в лимит, считаем полученные байты.
+    monkeypatch.setattr("bot.services.downloader.MAX_SIZE", 32)
+    table = tmp_path / "students.csv"
+    table.write_text("group,full_name\n09-615,Петров Иван\n", encoding="utf-8")
+    await send("/students", user=77)
+    result = await send(user=77, document=table)
+    assert "10 МБ" in result.text
+    async with sessions() as session:
+        assert await session.scalar(select(Student.id)) is None
+    table.write_text("group,full_name\n01,A B\n", encoding="utf-8")
+    assert "Добавлено студентов — 1" in (await send(user=77, document=table)).text
