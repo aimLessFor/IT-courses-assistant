@@ -9,7 +9,7 @@ def mail_groups(groups, page=0):
     start = page * 8
     rows = [[button("Все группы", "all")]]
     for group in groups[start:start + 8]:
-        rows.append([button(f"{group.code} · {group.course_code}", f"group:{group.id}")])
+        rows.append([button(group.code, f"group:{group.id}")])
     arrows = []
     if page:
         arrows.append(button("←", f"page:{page - 1}"))

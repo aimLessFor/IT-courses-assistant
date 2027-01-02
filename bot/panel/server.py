@@ -21,6 +21,9 @@ from bot.db.models import Group, Lab, Student, Submission
 from bot.db.repository import RegistrationError, group_counts, save_labs, save_students
 from bot.panel.data import add_people, dashboard, edit_lab, edit_marks
 from bot.panel.profile import student_card
+from bot.middlewares.auth import is_teacher
+from bot.services.courses import subjects, subject, add_course
+from bot.services.reviews import mark_work
 from bot.panel.student import read_body, student_router
 from bot.services.parser import MAX_SIZE, TableError, WorkError, parse_table
 from bot.services.reports import excel_file, report_data
@@ -67,7 +70,7 @@ def make_app(sessions, settings, bot=None, local_key=None, demo=False):
                 if not user_id:
                     return error("Откройте кабинет заново через чат с ботом.", 403)
                 request.state.user_id = user_id
-                if not student_page and user_id not in settings.admin_ids:
+                if not student_page and not await is_teacher(settings, sessions, user_id):
                     return error("Раздел доступен только преподавателю.", 403)
         try:
             response = await handler(request)
@@ -115,13 +118,14 @@ def make_app(sessions, settings, bot=None, local_key=None, demo=False):
         async with sessions() as session:
             rows = await group_counts(session)
             groups = list(await session.scalars(select(Group).order_by(Group.course_code, Group.code)))
+            groups = await subjects(session, groups)
             counts = {row.code: row for row in rows}
-            options = [dict(id=g.id, code=g.code, course=g.course_code,
+            options = [dict(id=g.key, code=g.code, course=g.course_code,
                             total=counts[g.code].total if g.code in counts else 0) for g in groups]
             current = int(request.query_params.get("group", "0"))
-            group = next((g for g in groups if g.id == current), groups[0] if groups else None)
+            group = next((g for g in groups if g.key == current), groups[0] if groups else None)
             result = await dashboard(session, group) if group else {}
-        return JSONResponse(dict(groups=options, group=group.id if group else 0, demo=demo,
+        return JSONResponse(dict(groups=options, group=group.key if group else 0, demo=demo,
                                       telegram=not local, today=datetime.now(settings.timezone).date().isoformat(),
                                       **result))
 
@@ -146,7 +150,7 @@ def make_app(sessions, settings, bot=None, local_key=None, demo=False):
 
     @app.post("/api/{action}")
     async def change(action: str, request: Request):
-        if action not in ("group", "people", "lab", "marks"):
+        if action not in ("group", "people", "lab", "marks", "review", "course"):
             return error("Действие не найдено.", 404)
         data = json.loads(await read_body(request, 1024**2))
         if not isinstance(data, dict):
@@ -154,12 +158,15 @@ def make_app(sessions, settings, bot=None, local_key=None, demo=False):
         async with sessions.begin() as session:
             # SQLite сериализует запись из чата и панели.
             await session.execute(text("BEGIN IMMEDIATE"))
-            group = await session.get(Group, int(data.get("group_id", 0)))
+            group = await subject(session, int(data.get("group_id", 0)))
             if action == "group":
                 return JSONResponse(await add_people(session, None, data))
             if not group:
                 return error("Группа не найдена.", 404)
-            method = {"people": add_people, "lab": edit_lab, "marks": edit_marks}[action]
+            if action == "course":
+                return await add_course(session, group, data.get("code"))
+            method = {"people": add_people, "lab": edit_lab, "marks": edit_marks,
+                      "review": mark_work}[action]
             result = await method(session, group, data)
         return JSONResponse(result)
 
@@ -167,13 +174,14 @@ def make_app(sessions, settings, bot=None, local_key=None, demo=False):
     @app.post("/api/work/{group_id}/{work_id}")
     async def download(group_id: int, request: Request):
         async with sessions() as session:
-            group = await session.get(Group, group_id)
+            group = await subject(session, group_id)
             if not group:
                 return error("Группа не найдена.", 404)
             if "work_id" in request.path_params:
                 query = (select(Submission).join(Student).join(Lab, Lab.id == Submission.lab_id)
                          .where(Submission.id == int(request.path_params["work_id"]),
-                                Student.group_id == group.id, Lab.group_id == group.id))
+                                Student.group_id == group.id, Lab.group_id == group.id,
+                                Lab.course_code == group.course_code))
                 work = await session.scalar(query)
                 if not work:
                     return error("Работа не найдена.", 404)
@@ -186,7 +194,7 @@ def make_app(sessions, settings, bot=None, local_key=None, demo=False):
             else:
                 sheets = await report_data(session, group)
                 content = await asyncio.to_thread(excel_file, sheets)
-                name = f"report_{group.id}.xlsx"
+                name = f"report_{group.id}_{group.course_code}.xlsx"
         if not local:
             await bot.send_document(request.state.user_id, BufferedInputFile(content, filename=name))
             return JSONResponse({"message": "Документ отправлен вам в Telegram"})
@@ -195,7 +203,7 @@ def make_app(sessions, settings, bot=None, local_key=None, demo=False):
     @app.get("/api/profile/{group_id}/{student_id}")
     async def profile(group_id: int, student_id: int):
         async with sessions() as session:
-            group = await session.get(Group, group_id)
+            group = await subject(session, group_id)
             student = await session.get(Student, student_id)
             if not group or not student or student.group_id != group.id:
                 return error("Студент не найден.", 404)

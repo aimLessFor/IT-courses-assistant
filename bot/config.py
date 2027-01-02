@@ -19,6 +19,7 @@ class Settings(BaseModel):
     log_path: Path
     timezone: ZoneInfo
     panel_url: str = ""
+    reminders: bool = True
     default_course: str = "PY"
     direct_hosts: frozenset[str] = frozenset()
 
@@ -63,6 +64,7 @@ def load_settings(folder: Path = ROOT) -> Settings:
 
     return Settings(
         panel_url=panel_url,
+        reminders=values.get("REMINDERS", "1") not in {"0", "false", "off"},
         telegram_proxy=SecretStr(proxy) if proxy else None,
         token=SecretStr(token),
         admin_ids=read_admin_ids(values.get("ADMIN_IDS") or ""),

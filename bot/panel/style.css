@@ -206,3 +206,9 @@ dialog h2,.who,.check,.person{min-width:0;overflow-wrap:anywhere}
 .title>.actions{justify-content:flex-end}
 @media(max-width:710px){.title>.actions{justify-content:flex-start}}
 @supports not (inset:0){.title>.actions{margin-top:8px}.actions button+button{margin-top:3px}}
+.reviewBtn{display:grid;justify-items:start;gap:4px;text-align:left;background:none;border:0;padding:4px 0;cursor:pointer}
+.reviewBtn small{color:var(--accent,#6355db);font-weight:600}
+.reviewBtn:hover small{text-decoration:underline}
+.feedback{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.addCourse{margin:0 0 16px}
+dialog select{width:100%;margin-top:5px}

@@ -1,4 +1,5 @@
 from io import BytesIO
+from types import SimpleNamespace
 
 import pytest_asyncio
 from aiogram import Bot
@@ -35,6 +36,8 @@ async def send(sessions, tmp_path, monkeypatch):
 
     async def request(bot, method, timeout=None):
         calls.append(method)
+        if method.__api_method__ == "getMe":
+            return SimpleNamespace(username="TestCoursesBot")
         if method.__api_method__ == "sendMessage":
             return Message.model_validate({
                 "message_id": 25, "date": 1798600000,

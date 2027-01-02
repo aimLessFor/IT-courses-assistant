@@ -25,7 +25,7 @@ def group_list(groups, prefix, page=0):
     rows = []
     for group in groups[start:start + PAGE_SIZE]:
         rows.append([InlineKeyboardButton(
-            text=f"{group.course_code} · {group.code}", callback_data=f"{prefix}:group:{group.id}"
+            text=f"{group.course_code} · {group.code}", callback_data=f"{prefix}:group:{getattr(group, 'key', group.id)}"
         )])
     arrows = []
     if page:
@@ -42,7 +42,7 @@ def work_list(labs, page=0):
     rows = []
     for lab, passed in labs[start:start + PAGE_SIZE]:
         label = "✅" if passed else "▫️"
-        text = f"{label} {lab.number} · {lab.deadline:%d.%m} · {lab.title[:30]}"
+        text = f"{label} {lab.course_code} · {lab.number} · {lab.deadline:%d.%m} · {lab.title[:30]}"
         rows.append([InlineKeyboardButton(text=text, callback_data=f"work:lab:{lab.id}")])
     arrows = []
     if page:

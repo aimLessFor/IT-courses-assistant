@@ -355,3 +355,66 @@ async def test_teacher_import(client, tmp_path):
     bad = b"group,full_name\n01,A B\n02,wrong"
     response = await client.post("/api/import/students?filename=students.csv", content=bad)
     assert response.status_code == 400 and (await state(client))["groups"] == data["groups"]
+
+
+@pytest.mark.asyncio
+async def test_invite_approval_and_revocation(send, sessions, settings):
+    assert "только преподавателю" in (await send("/invite")).text
+    link = (await send("/invite", user=77)).text.split()[0].split("=")[1]
+    assert "Заявка отправлена" in (await send("/start " + link)).text
+    assert "недействительна" in (await send("/start " + link, user=43)).text
+    pending = await send("/teachers", user=77)
+    approve = pending.reply_markup.inline_keyboard[0][0].callback_data
+    assert (await send(button=approve, user=42)).show_alert
+    async with browser_for(make_app(sessions, settings), login(42)) as browser:
+        assert (await browser.get("/api/state")).status_code == 403
+        assert "Доступ преподавателя открыт" in (await send(user=77, button=approve)).text
+        assert "Доступ подтверждён" in (await send("/admin")).text
+        assert "владелец" in (await send("/invite")).text
+        assert (await browser.get("/api/state")).status_code == 200
+        teacher = await send("/teachers", user=77)
+        remove = teacher.reply_markup.inline_keyboard[0][0].callback_data
+        assert "отозван" in (await send(user=77, button=remove)).text
+        assert (await browser.get("/api/state")).status_code == 403
+        assert "только преподавателю" in (await send("/admin")).text
+        assert (await send(user=77, button=approve)).show_alert
+
+
+@pytest.mark.asyncio
+async def test_review_and_subjects(client, sessions, settings, send):
+    await examples(sessions, settings)
+    original = await state(client)
+    work = next(w for w in original["works"] if w["student"] == 1 and w["number"] == "lab01")
+    assert work["result"] == "На проверке"
+    review = dict(group_id=1, revision=0, work_id=work["id"], result="На доработку",
+                  grade=3, comment="=A1")
+    for patch_data in [dict(grade=6), dict(result="unknown"), dict(group_id=2), dict(comment="x"*1001)]:
+        assert (await client.post("/api/review", json={**review, **patch_data})).status_code == 400
+    assert (await client.post("/api/review", json=review)).status_code == 200
+    assert (await client.post("/api/review", json=review)).status_code == 400
+    assert "оценка 3" in (await send("/stats", user=1000)).text
+    book = load_workbook(BytesIO((await client.post("/api/report/1")).content))
+    row = next(row for row in book["Сданные работы"].rows if row[-1].value == "=A1")
+    assert row[-1].data_type == "s" and row[-2].value == 3 and row[-3].value == "На доработку"
+    extra = (await client.post("/api/course", json={"group_id": 1, "code": "SQL"})).json()["group"]
+    assert (await client.post("/api/lab", json=dict(group_id=extra, lab_number="lab01",
+                              title="JOIN", deadline="2027-03-10"))).status_code == 200
+    assert (await client.post(f"/api/work/{extra}/{work['id']}")).status_code == 404
+    assert (await client.post("/api/review", json={**review, "revision": 1, "group_id": extra})).status_code == 400
+    async with browser_for(make_app(sessions, settings), login(1000)) as student:
+        assert (await student.post("/api/review", json=review)).status_code == 403
+        path = "/api/student/state"
+        first = (await student.get(path)).json()
+        assert first["courses"] == ["PY", "SQL"]
+        assert first["labs"][0]["attempts"][0]["comment"] == "=A1"
+        second = (await student.get(path + "?course=SQL")).json()
+        assert second["marks"] == [] and len(second["labs"]) == 1
+        assert second["labs"][0]["attempts"] == []
+        assert (await student.get(path + "?course=ZZ")).status_code == 400
+        archive = (settings.uploads_dir / "example.zip").read_bytes()
+        for code in ["SQL", "PY"]:
+            url = f"/api/student/submit/lab01?course={code}&filename={code}_lab01_Volkova_09-615.zip"
+            assert (await student.post(url, content=archive)).status_code == 200
+        attempts = (await student.get(path)).json()["labs"][0]["attempts"]
+        assert [a["result"] for a in attempts] == ["На доработку", "На проверке"]
+        assert len((await student.get(path + "?course=SQL")).json()["labs"][0]["attempts"]) == 1

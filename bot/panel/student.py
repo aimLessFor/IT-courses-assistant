@@ -7,7 +7,9 @@ from fastapi import APIRouter, Request
 from sqlalchemy import select, text
 
 from bot.db import repository
-from bot.db.models import Attendance, Broadcast, Delivery, Submission
+from bot.db.models import Attendance, Broadcast, Delivery, Submission, Review
+from bot.services.courses import subjects
+from bot.services.reviews import feedback
 from bot.services.attendance import totals
 from bot.services.downloader import download_link
 from bot.services.parser import MAX_SIZE, WorkError, parse_work_name
@@ -39,10 +41,10 @@ def delivered(user_id):
 async def details(session, student, group):
     labs = await repository.student_labs(session, student, group)
     attempts = defaultdict(list)
-    query = (select(Submission).filter_by(student_id=student.id)
+    query = (select(Submission, Review).outerjoin(Review).where(Submission.student_id == student.id)
              .order_by(Submission.submitted_at, Submission.id))
-    for work in await session.scalars(query):
-        attempts[work.lab_id].append(dict(time=work.submitted_at.isoformat(), late=work.is_late))
+    for work, review in await session.execute(query):
+        attempts[work.lab_id].append(dict(time=work.submitted_at.isoformat(), late=work.is_late, **feedback(review)))
 
     query = select(Attendance).filter_by(student_id=student.id, course_code=group.course_code)
     marks = list(await session.scalars(query.order_by(Attendance.lecture_date.desc())))
@@ -71,7 +73,16 @@ def student_router(sessions, settings, bot, demo):
     async def state(request: Request):
         async with sessions() as session:
             profile = await repository.student_profile(session, request.state.user_id)
-            data = await details(session, *profile) if profile else {}
+            data = {}
+            if profile:
+                student, group = profile
+                options = await subjects(session, [group])
+                code = request.query_params.get("course", group.course_code)
+                selected = next((g for g in options if g.course_code == code), None)
+                if not selected:
+                    raise WorkError("Дисциплина не найдена.")
+                data = await details(session, student, selected)
+                data["courses"] = [g.course_code for g in options]
         return dict(registered=bool(profile), demo=demo, today=now().date().isoformat(), **data)
 
     @router.post("/register")
@@ -109,6 +120,8 @@ def student_router(sessions, settings, bot, demo):
             name = parse_work_name(request.query_params.get("filename", ""), mime)
             content = await read_body(request, MAX_SIZE)
             limit = MAX_SIZE
+        if name.course != request.query_params.get("course", group.course_code):
+            raise WorkError("Шифр курса в архиве отличается от выбранной дисциплины.")
         if name.number != number:
             raise WorkError("Номер задания в имени ZIP отличается от выбранного.")
         lab = await check_assignment(sessions, student, group, name)

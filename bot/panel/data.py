@@ -5,7 +5,8 @@ from pydantic import BaseModel, Field, StrictInt, ValidationError
 from sqlalchemy import select
 
 from bot.db import repository
-from bot.db.models import Group, Lab, Student, Submission
+from bot.db.models import Lab, Student, Submission, Review
+from bot.services.reviews import feedback
 from bot.services.attendance import get_marks, totals, update_marks
 from bot.services.parser import LabRow, StudentRow, TableError, group_code
 
@@ -39,16 +40,17 @@ async def dashboard(session, group):
     ))
     works = []
     completed = defaultdict(set)
-    query = (select(Submission, Lab.number, Student.full_name)
+    query = (select(Submission, Lab.number, Student.full_name, Review)
+             .outerjoin(Review, Review.work_id == Submission.id)
              .join(Student, Student.id == Submission.student_id)
              .join(Lab, Lab.id == Submission.lab_id)
              .where(Student.group_id == group.id, Lab.group_id == group.id,
                     Lab.course_code == group.course_code)
              .order_by(Submission.submitted_at.desc(), Submission.id.desc()))
-    for work, number, name in await session.execute(query):
+    for work, number, name, review in await session.execute(query):
         completed[work.student_id].add(work.lab_id)
         works.append(dict(id=work.id, name=name, number=number, student=work.student_id,
-                          late=work.is_late, time=work.submitted_at.isoformat()))
+                          late=work.is_late, time=work.submitted_at.isoformat(), **feedback(review)))
     return dict(
         students=[dict(id=s.id, name=s.full_name, registered=s.telegram_id is not None,
                        passed=len(completed[s.id]),
@@ -82,7 +84,7 @@ async def add_people(session, group, data):
         raise TableError("Такая группа уже есть. Выберите её в списке.")
     count = await repository.save_students(session, rows)
     saved = await repository.find_group(session, rows[0].group)
-    return dict(group=saved.id, message=f"Добавлено студентов — {count}")
+    return dict(group=group.key if group else saved.id, message=f"Добавлено студентов — {count}")
 
 
 async def edit_lab(session, group, data):

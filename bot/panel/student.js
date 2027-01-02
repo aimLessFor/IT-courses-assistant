@@ -5,11 +5,20 @@ const done = lab => lab.attempts.length > 0;
 const overdue = lab => !done(lab) && lab.deadline < data.today;
 const clock = value => dateText(value)+' · '+value.slice(11,16);
 
-async function load(){
-  data=await api('student/state');
+async function load(course=data?.course){
+  data=await api('student/state'+(course?'?course='+encodeURIComponent(course):''));
   demoLink(true);
   $('#mode').textContent=data.demo?'Демонстрация':'Telegram';
   $('#groupPicker').textContent=data.registered?data.group+' · '+data.course:'ИТ-курсы';
+  if(data.courses?.length>1){
+    $('#groupPicker').innerHTML=`<span>${esc(data.group)}</span><select id="course" aria-label="Дисциплина">${data.courses.map(c=>`<option ${c===data.course?'selected':''}>${esc(c)}</option>`).join('')}</select>`;
+    $('#course').onchange=event=>{
+      const next=event.target.value;
+      event.target.value=data.course;
+      filter='all';
+      run(()=>load(next));
+    };
+  }
   render();
 }
 function render(){
@@ -32,10 +41,10 @@ function render(){
 }
 
 function task(lab){
-  const first=lab.attempts[0];
-  const status=first?(first.late?'Опоздание':'В срок'):overdue(lab)?'Срок прошёл':
+  const first=lab.attempts.at(-1);
+  const status=first?first.result+(first.grade?' · '+first.grade:''):overdue(lab)?'Срок прошёл':
     lab.deadline===data.today?'Сегодня':'К сдаче';
-  const color=first&&!first.late?'green':overdue(lab)||first?.late?'orange':'blue';
+  const color=first?.result==='Зачтено'?'green':overdue(lab)||first?.result==='На доработку'?'orange':'blue';
   return `<button class="task" data-act="task:${lab.number}">
     <span class="symbol ${color}">${icon(first?'check':'file')}</span>
     <span class="taskName">${esc(lab.title)}<small>${lab.number} · до ${dateText(lab.deadline)}</small></span>
@@ -72,8 +81,8 @@ function home(){
     ${recent.length?'<section class="card"><h2>Последние работы</h2>'+recent.slice(0,3).map(task).join('')+'</section>':''}`;
 }
 function labs(){
-  const cases={all:'Все',pending:'К сдаче',late:'Просрочено',done:'Сдано'};
-  const list=data.labs.filter(l=>({all:true,pending:!done(l),late:overdue(l),done:done(l)})[filter]);
+  const cases={all:'Все',pending:'К сдаче',late:'Просрочено',done:'Сдано',revise:'На доработку'};
+  const list=data.labs.filter(l=>({all:true,pending:!done(l),late:overdue(l),done:done(l),revise:l.attempts.at(-1)?.result==='На доработку'})[filter]);
   return title('Задания','Откройте задание, чтобы сдать работу или посмотреть попытки.')+
     `<div class="filters">${Object.entries(cases).map(([id,text])=>button('filter:'+id,text,'',filter===id?'btn':'secondary')).join('')}</div>
     <section class="card">${list.map(task).join('')||empty('Нет заданий по этому фильтру.')}</section>`;
@@ -96,7 +105,7 @@ function works(){
 
 function openTask(number){
   const lab=data.labs.find(l=>l.number===number);
-  const history=lab.attempts.map((a,i)=>`<li>Попытка ${i+1} · ${a.late?'Опоздание':'В срок'}<small>${clock(a.time)}</small></li>`);
+  const history=lab.attempts.map((a,i)=>`<li>Попытка ${i+1} · ${a.late?'Опоздание':'В срок'}<small>${clock(a.time)} · ${esc(a.result)}${a.grade?' · оценка '+a.grade:''}</small>${a.comment?`<p class="feedback">${esc(a.comment)}</p>`:''}</li>`);
   dialog.innerHTML=`<div class="row"><h2>${esc(lab.title)}</h2><button class="icon" data-act="close" aria-label="Закрыть">${icon('close')}</button></div>
     <p>${lab.number} · до ${dateText(lab.deadline)} включительно</p>
     ${overdue(lab)?'<p class="warning">Срок прошёл. Работа будет принята с опозданием.</p>':''}
@@ -129,11 +138,11 @@ document.addEventListener('submit',event=>{
     if(form.id==='signup'){
       result=await api('student/register',Object.fromEntries(new FormData(form)));
     }else{
-      const path='student/submit/'+form.dataset.number;
+      const path='student/submit/'+form.dataset.number+'?course='+encodeURIComponent(data.course);
       if(form.elements.method.value==='file'){
         const file=form.elements.archive.files[0];
         if(!file || file.size>10*1024*1024)throw new Error('Выберите ZIP до 10 МБ.');
-        result=await api(path+'?filename='+encodeURIComponent(file.name),file);
+        result=await api(path+'&filename='+encodeURIComponent(file.name),file);
       }else result=await api(path,{link:form.elements.link.value.trim()});
       dialog.close();
       filter='all';

@@ -8,12 +8,12 @@ from aiogram.types import BufferedInputFile
 from sqlalchemy import text
 
 from bot.db import repository
-from bot.db.models import Group
+from bot.services.courses import subject, subjects
 from bot.keyboards.attendance import calendar_buttons, export_buttons, student_buttons
 from bot.keyboards.student_kb import PAGE_SIZE, group_list
 from bot.middlewares.auth import AdminOnly
 from bot.services.attendance import get_marks, present_ids, totals, update_marks
-from bot.services.parser import TableError
+from bot.services.parser import TableError, group_code
 from bot.services.charts import attendance_chart
 from bot.services.reports import excel_file, report_data
 from bot.services.stats import split_stats
@@ -31,8 +31,13 @@ async def start(message, command: CommandObject, state, sessions):
     if task not in ("attendance", "report"):
         task = "summary"
     async with sessions() as session:
-        groups = await repository.list_groups(session)
-        group = await repository.find_group(session, command.args) if command.args else None
+        groups = await subjects(session, await repository.list_groups(session))
+        parts = (command.args or "").upper().split()
+        choices = [g for g in groups if parts and g.code == group_code(parts[0])
+                   and (len(parts) == 1 or parts[1:] == [g.course_code])]
+        group = choices[0] if len(choices) == 1 else None
+        if choices:
+            groups = choices
     if not groups:
         await message.answer("Сначала загрузите список студентов через /students.")
         return
@@ -43,11 +48,11 @@ async def start(message, command: CommandObject, state, sessions):
         await export(message, sessions, group)
         return
     prompt = "Выберите дисциплину и группу."
-    if command.args and not group:
+    if command.args and not choices:
         prompt = "Группа не найдена. " + prompt
     panel = await message.answer(prompt, reply_markup=group_list(groups, "att"))
     await state.set_state(Journal.group)
-    await state.update_data(panel=panel.message_id, task=task)
+    await state.update_data(panel=panel.message_id, task=task, choices=groups)
 
 
 async def show_stats(message, sessions, group):
@@ -77,14 +82,14 @@ async def export(message, sessions, group, day=None):
         await message.answer("За этот день нет сохранённых отметок.")
         return
     file = await asyncio.to_thread(excel_file, sheets)
-    name = f"attendance_{group.code}_{day}" if day else f"report_{group.code}"
+    name = f"attendance_{group.code}_{group.course_code}_{day}" if day else f"report_{group.code}_{group.course_code}"
     await message.answer_document(BufferedInputFile(file, filename=name + ".xlsx"))
 
 
 async def export_button(callback, sessions):
     _, action, number, *dates = callback.data.split(":")
     async with sessions() as session:
-        group = await session.get(Group, int(number))
+        group = await subject(session, int(number))
     try:
         day = date.fromisoformat(dates[0]) if action == "daily" else None
     except (ValueError, IndexError):
@@ -97,13 +102,12 @@ async def export_button(callback, sessions):
 
 
 async def choose_group(message, state, sessions, settings, data, action, number):
-    async with sessions() as session:
-        groups = await repository.list_groups(session)
+    groups = data["choices"]
     if action == "groups":
-        if number * PAGE_SIZE < len(groups):
+        if 0 <= number * PAGE_SIZE < len(groups):
             await message.edit_reply_markup(reply_markup=group_list(groups, "att", number))
         return
-    group = next((g for g in groups if g.id == number), None)
+    group = next((g for g in groups if g.key == number), None)
     if not group:
         return
     title = f"{group.course_code} · группа {group.code}"
@@ -168,7 +172,7 @@ async def mark_students(message, state, sessions, data, action, value):
             f"Сохранено · {group.course_code} · {group.code} · {day:%d.%m.%Y}\n"
             f"Присутствуют — {len(present)} из {len(students)}. "
             f"Отсутствуют — {len(students) - len(present)}.",
-            reply_markup=export_buttons(group.id, day),
+            reply_markup=export_buttons(group.key, day),
         )
         return
     if action == "all":
@@ -222,9 +226,9 @@ def create_router():
         "attendance", "посещаемость", "посешаемость", "attendance_stats", "report"
     ))
     router.callback_query.register(export_button, F.data.regexp(
-        r"^att:(report:[0-9]{1,10}|daily:[0-9]{1,10}:[0-9-]{10})$"
+        r"^att:(report:-?[0-9]{1,10}|daily:-?[0-9]{1,10}:[0-9-]{10})$"
     ))
     router.callback_query.register(press, F.data.regexp(
-        r"^att:((group|groups|student|page):[0-9]{1,10}|(day|month):[0-9-]{10}|cancel|noop|save|all|none|today)$"
+        r"^att:((group|groups|student|page):-?[0-9]{1,10}|(day|month):[0-9-]{10}|cancel|noop|save|all|none|today)$"
     ))
     return router

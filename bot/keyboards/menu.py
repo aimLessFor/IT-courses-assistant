@@ -6,6 +6,10 @@ LABELS = {
     "panel": "🖥 Панель преподавателя",
     "students": "👥 Студенты",
     "labs": "📅 Дедлайны",
+    "join": "🔗 Ссылки групп",
+    "teachers": "👥 Преподаватели",
+    "invite": "✉️ Пригласить",
+    "reviews": "📝 Проверка работ",
     "groups": "📚 Группы",
     "attendance": "🗓 Журнал",
     "attendance_stats": "📊 Аналитика",
@@ -24,13 +28,15 @@ LABELS = {
 COMMANDS = {label: "/" + key for key, label in LABELS.items()}
 
 
-def menu(teacher=False, registered=False):
+def menu(teacher=False, registered=False, owner=False):
     if teacher:
         rows = [
             ["panel"],
             ["students", "labs"], ["attendance", "attendance_stats"],
-            ["broadcast", "report"], ["groups", "student"],
+            ["broadcast", "report"], ["groups", "join"], ["reviews", "student"],
         ]
+        if owner:
+            rows.append(["invite", "teachers"])
     elif registered:
         rows = [["cabinet"], ["submit", "stats"], ["deadlines", "profile"]]
     else:

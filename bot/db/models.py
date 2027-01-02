@@ -85,3 +85,42 @@ class Delivery(Base):
     broadcast_id: Mapped[int] = mapped_column(ForeignKey("broadcasts.id"), primary_key=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     status: Mapped[str] = mapped_column(default="pending")
+
+
+class Course(Base):
+    """Дополнительная дисциплина группы. Основная остаётся в groups."""
+    __tablename__ = "courses"
+    __table_args__ = (UniqueConstraint("group_id", "code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
+    code: Mapped[str]
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    work_id: Mapped[int] = mapped_column(ForeignKey("submissions.id"), primary_key=True)
+    result: Mapped[str]
+    grade: Mapped[int | None]
+    comment: Mapped[str]
+    revision: Mapped[int]
+
+
+class Reminder(Base):
+    __tablename__ = "reminders"
+
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), primary_key=True)
+    lab_id: Mapped[int] = mapped_column(ForeignKey("labs.id"), primary_key=True)
+    deadline: Mapped[date] = mapped_column(primary_key=True)
+
+
+class Invitation(Base):
+    __tablename__ = "invitations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(unique=True)
+    expires: Mapped[datetime]
+    user_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    name: Mapped[str | None]
+    approved: Mapped[bool] = mapped_column(default=False)

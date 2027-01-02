@@ -7,10 +7,11 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, W
 
 from bot.db import repository
 from bot.keyboards.menu import menu
+from bot.services.courses import subjects
 from bot.services.stats import split_stats
 
 
-async def teacher_home(message, sessions):
+async def teacher_home(message, sessions, settings):
     async with sessions() as session:
         groups = await repository.group_counts(session)
     total = sum(row.total for row in groups)
@@ -25,7 +26,7 @@ async def teacher_home(message, sessions):
         "Ассистент по ИТ-курсам · преподаватель\nДоступ подтверждён.\n\n"
         f"Групп — {len(groups)}\nВ списках — {total}\nЗарегистрированы — {registered}\n\n"
         f"{hint}\n\nВсе команды — /help",
-        reply_markup=menu(teacher=True),
+        reply_markup=menu(teacher=True, owner=message.from_user.id in settings.admin_ids),
     )
 
 
@@ -35,18 +36,19 @@ async def student_home(message, sessions, settings, is_admin):
         profile = await repository.student_profile(session, message.from_user.id)
         if profile:
             student, group = profile
-            assignments = await repository.student_labs(session, student, group)
+            options = await subjects(session, [group])
+            assignments = await repository.student_labs(session, student, group, all_courses=True)
     title = "Ассистент по ИТ-курсам · студент"
     if profile:
         done = sum(passed for _, passed in assignments)
         upcoming = [lab for lab, passed in assignments if not passed and lab.deadline >= today]
         late = len(assignments) - done - len(upcoming)
-        lines = [title, "", student.full_name, f"{group.code} · {group.course_code}"]
+        lines = [title, "", student.full_name, f"{group.code} · {', '.join(s.course_code for s in options)}"]
         if assignments:
             lines.append(f"Сдано работ — {done} из {len(assignments)}")
             if upcoming:
                 lab = upcoming[0]
-                lines.append(f"\nБлижайший срок · {lab.deadline:%d.%m.%Y}\n{lab.number} · {lab.title}")
+                lines.append(f"\nБлижайший срок · {lab.deadline:%d.%m.%Y}\n{lab.number} · {lab.course_code} · {lab.title}")
             if late:
                 lines.append(f"Срок прошёл для заданий — {late}. Их ещё можно сдать.")
             if done == len(assignments):
@@ -65,7 +67,7 @@ async def student_home(message, sessions, settings, is_admin):
 async def start(message: Message, is_admin: bool, state: FSMContext, sessions, settings):
     await state.clear()
     if is_admin:
-        await teacher_home(message, sessions)
+        await teacher_home(message, sessions, settings)
     else:
         await student_home(message, sessions, settings, is_admin)
 
@@ -92,7 +94,7 @@ async def deadlines(message, sessions, settings):
         if not profile:
             await message.answer("Сначала зарегистрируйтесь через /register.")
             return
-        labs = await repository.student_labs(session, *profile)
+        labs = await repository.student_labs(session, *profile, all_courses=True)
     pending = [lab for lab, passed in labs if not passed]
     if not pending:
         await message.answer("Все задания сданы!" if labs else "Заданий пока нет.")
@@ -102,7 +104,7 @@ async def deadlines(message, sessions, settings):
         days = (lab.deadline - today).days
         label = "срок прошёл" if days < 0 else {0: "сегодня", 1: "завтра"}.get(days, "")
         suffix = f" · {label}" if label else ""
-        lines.append(f"{lab.deadline:%d.%m.%Y}{suffix}\n{lab.number} · {lab.title}")
+        lines.append(f"{lab.deadline:%d.%m.%Y}{suffix}\n{lab.number} · {lab.course_code} · {lab.title}")
     for part in split_stats(lines):
         await message.answer(part)
 
@@ -133,6 +135,11 @@ async def help_command(message: Message, is_admin: bool):
             "/broadcast — разослать материалы", "/attendance — отметить посещаемость",
             "/attendance_stats — выбрать группу для аналитики",
             "/посещаемость 09-615 — статистика и график", "/report — выгрузить отчёт",
+            "/reviews — проверить работу и выставить оценку",
+            "/course 09-615 SQL — добавить дисциплину",
+            "/join — ссылки для студентов по группам",
+            "/invite — приглашение преподавателя (владелец)",
+            "/teachers — подтвердить заявку или отозвать права (владелец)",
             "/student — открыть меню студента",
         ])
     await message.answer("\n".join(commands))

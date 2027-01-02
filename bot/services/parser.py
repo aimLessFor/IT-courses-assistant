@@ -189,3 +189,26 @@ def latin_name(surname: str) -> str:
     mapping = dict(zip(letters, latin, strict=True))
     result = "".join(mapping.get(char, char) for char in surname.lower())
     return result.replace("_", "").title()
+
+
+def check_material(document):
+    """Проверка вложения преподавателя перед пересылкой по Telegram file_id."""
+    if document.file_size is None or document.file_size > MAX_SIZE:
+        raise TableError("Размер документа должен быть известен и не превышать 10 МБ.")
+    types = {
+        ".pdf": {"application/pdf"}, ".zip": ZIP_TYPES,
+        ".csv": CSV_TYPES, ".xlsx": XLSX_TYPES,
+        ".txt": {"text/plain"}, ".md": {"text/markdown", "text/plain"},
+        ".py": {"text/x-python", "text/plain", "application/x-python-code"},
+        ".ipynb": {"application/x-ipynb+json", "application/json", "text/plain"},
+        ".doc": {"application/msword"}, ".ppt": {"application/vnd.ms-powerpoint"},
+        ".docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+        ".pptx": {"application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+        ".png": {"image/png"}, ".jpg": {"image/jpeg"}, ".jpeg": {"image/jpeg"},
+    }
+    extension = Path(document.file_name or "").suffix.lower()
+    mime = (document.mime_type or "").split(";")[0].strip().lower()
+    if extension not in types:
+        raise TableError("Формат не поддерживается. Пришлите PDF, таблицу, презентацию, текст, код, изображение или ZIP.")
+    if mime and mime != "application/octet-stream" and mime not in types[extension]:
+        raise TableError("Тип документа не соответствует расширению файла.")

@@ -6,7 +6,8 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 
-from bot.db.models import Lab, Student, Submission
+from bot.db.models import Lab, Student, Submission, Review
+from bot.services.reviews import feedback
 from bot.db.repository import group_students
 from bot.services.attendance import get_marks, totals
 
@@ -25,17 +26,20 @@ async def report_data(session, group, day=None):
         select(Lab).filter_by(group_id=group.id, course_code=group.course_code)
     ))
     query = (
-        select(Submission, Lab).join(Lab).join(Student, Student.id == Submission.student_id)
+        select(Submission, Lab, Review).join(Lab, Lab.id == Submission.lab_id)
+        .join(Student, Student.id == Submission.student_id).outerjoin(Review, Review.work_id == Submission.id)
         .where(Student.group_id == group.id, Lab.group_id == group.id,
                Lab.course_code == group.course_code)
         .order_by(Submission.submitted_at, Submission.id)
     )
     works = []
     passed = defaultdict(set)
-    for work, lab in await session.execute(query):
+    for work, lab, review in await session.execute(query):
+        info = feedback(review)
         passed[work.student_id].add(lab.id)
         works.append((group.code, group.course_code, names[work.student_id], lab.number,
-                      lab.title, lab.deadline, work.submitted_at, work.status, work.file_path))
+                      lab.title, lab.deadline, work.submitted_at, work.status, work.file_path,
+                      info["result"], info["grade"], info["comment"]))
 
     people, _, _ = totals(students, marks)
     summary = []
@@ -46,7 +50,7 @@ async def report_data(session, group, day=None):
                         visits, missed, percent))
     return {
         "Сданные работы": (["Группа", "Курс", "ФИО", "Задание", "Тема", "Дедлайн",
-                            "Дата сдачи", "Статус", "Файл"], works),
+                            "Дата сдачи", "Статус", "Файл", "Проверка", "Оценка", "Комментарий"], works),
         **sheets,
         "Сводка по студентам": (["Группа", "Курс", "ФИО", "Сдано", "Не сдано",
                                 "Посещено", "Пропущено", "Посещаемость, %"], summary),

@@ -1,5 +1,15 @@
 from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery
+from sqlalchemy import select
+
+from bot.db.models import Invitation
+
+
+async def is_teacher(settings, sessions, user_id):
+    if user_id in settings.admin_ids:
+        return True
+    async with sessions() as session:
+        return bool(await session.scalar(select(Invitation.approved).filter_by(user_id=user_id)))
 
 
 class PrivateChat(BaseMiddleware):
@@ -8,7 +18,7 @@ class PrivateChat(BaseMiddleware):
         if not message or message.chat.type != "private":
             return
 
-        data["is_admin"] = event.from_user.id in data["settings"].admin_ids
+        data["is_admin"] = await is_teacher(data["settings"], data["sessions"], event.from_user.id)
         return await handler(event, data)
 
 

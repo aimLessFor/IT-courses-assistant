@@ -10,7 +10,7 @@ from bot.db.models import Group
 from bot.keyboards.admin_kb import mail_buttons, mail_groups
 from bot.middlewares.auth import AdminOnly
 from bot.services.mailing import local_time, mail_text, recipients, save_mail
-from bot.services.parser import MAX_SIZE
+from bot.services.parser import check_material, TableError
 from bot.states.mailing import Mailing
 
 
@@ -69,9 +69,12 @@ async def read_content(message: Message, state: FSMContext):
     if not doc and not message.text:
         await message.answer("Нужен текст или документ.")
         return
-    if doc and (doc.file_size is None or doc.file_size > MAX_SIZE):
-        await message.answer("Размер документа должен быть известен и не превышать 10 МБ.")
-        return
+    if doc:
+        try:
+            check_material(doc)
+        except TableError as error:
+            await message.answer(str(error))
+            return
     if len(body) > (800 if doc else 3600):
         await message.answer("Сократите текст до 800 символов при отправке файла или 3600 без него.")
         return

@@ -81,7 +81,7 @@ function workTable(short){
   return `<section class="card table"><div class="row"><h2>${short?'Последние работы':'Все попытки'}</h2>${short?button('page:works','Все работы','right','link'):search()}</div>
     ${list.length?`<table><thead><tr><th>Студент</th><th>Задание</th><th class="hide">Дата сдачи</th><th>Статус</th><th aria-label="Скачать архив"></th></tr></thead><tbody>
     ${list.map(w=>`<tr data-name="${esc(w.name)}"><td>${who(w.name)}</td><td>${w.number}<small class="mobileBrand">${dateText(w.time)}</small></td><td class="hide">${dateText(w.time)} · ${w.time.slice(11,16)}</td>
-    <td><span class="badge ${w.late?'orange':'green'}">${w.late?'Опоздание':'В срок'}</span></td>
+    <td><button class="reviewBtn" data-act="review:${w.id}"><span class="badge ${w.result==='Зачтено'?'green':w.result==='На доработку'?'orange':'blue'}">${esc(w.result)}${w.grade?' · '+w.grade:''}</span><small>${w.late?'Опоздание':'В срок'} · Проверить</small></button></td>
     <td><button class="link" data-act="work:${w.id}" title="Получить ZIP" aria-label="Получить ZIP">${icon('export',17)}</button></td></tr>`).join('')}
     </tbody></table><div id="noRows" class="empty" hidden>Ничего не найдено</div>`:empty('Пока нет сданных работ.')}</section>`;
 }
@@ -98,6 +98,7 @@ function students(){
 }
 function groups(){
   return title('Группы','Выберите группу для перехода к её обзору',controls('newgroup','students'))+
+    '<div class="actions addCourse">'+button('course','Добавить дисциплину для '+esc(group.code),'plus','link')+'</div>'+
     `<div class="grid groups">${data.groups.map(g=>`<button class="card group" aria-pressed="${g.id===data.group}" data-act="group:${g.id}">
     <span class="row"><span class="symbol">${icon('groups')}</span>${icon('right')}</span>
     <h2>${esc(g.code)} · ${esc(g.course)}</h2><small>Студентов — ${g.total}</small></button>`).join('')}</div>`;
@@ -201,6 +202,33 @@ function showForm(action, id){
     });
   };
 }
+function editDetails(action,id){
+  const work=data.works.find(w=>w.id===id);
+  const review=action==='review';
+  const options=(list,current)=>list.map(v=>`<option value="${v}" ${v===current?'selected':''}>${v||'Без оценки'}</option>`).join('');
+  const fields=review?`
+    <p>${esc(work.name)} · ${work.number} · ${dateText(work.time)} ${work.time.slice(11,16)}</p>
+    <label>Статус проверки<select name="result">${options(['На проверке','Зачтено','На доработку'],work.result)}</select></label>
+    <label>Оценка<select name="grade">${options(['',5,4,3,2],work.grade)}</select></label>
+    <label>Комментарий студенту<textarea name="comment" maxlength="1000" placeholder="Что получилось и что исправить">${esc(work.comment)}</textarea></label>`
+    :`<p>Группа ${esc(group.code)}. Студенты общие, работы и журнал отдельные.</p>
+    <label>Шифр дисциплины<input name="code" maxlength="12" placeholder="SQL" required></label>`;
+  dialog.innerHTML=`<div class="row"><h2>${review?'Проверка работы':'Новая дисциплина'}</h2><button aria-label="Закрыть" data-act="close">${icon('close')}</button></div>
+    <form>${fields}<p id="error" role="alert"></p><button class="btn" type="submit">Сохранить</button></form>`;
+  dialog.showModal();
+  dialog.querySelector('form').onsubmit=event=>{
+    event.preventDefault();
+    const values=Object.fromEntries(new FormData(event.target));
+    if(review) Object.assign(values,{work_id:id,revision:work.revision,grade:values.grade?+values.grade:null});
+    run(async()=>{
+      const saved=await api(action,{group_id:data.group,...values});
+      dialog.close();
+      if(!review)page='labs';
+      await load(saved.group || data.group);
+      notice(saved.message);
+    });
+  };
+}
 function leave(){
   return !dirty || confirm('Выйти из журнала без сохранения изменений?');
 }
@@ -242,6 +270,7 @@ async function act(code){
       const file=await api(action+'/'+data.group+(value?'/'+value:''),{});
       if(file)notice(file.message);break;
     case 'import': showImport(value);break;
+    case 'review': case 'course': editDetails(action,+value);break;
     case 'newgroup': case 'people': case 'lab': case 'edit': showForm(action,value);break;
     case 'close':dialog.close();break;
   }

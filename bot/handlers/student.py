@@ -9,6 +9,7 @@ from aiogram.types import CallbackQuery, Message
 from bot.db import repository
 from bot.keyboards.menu import menu
 from bot.keyboards.student_kb import PAGE_SIZE, group_list, student_list, work_list
+from bot.services.courses import subjects
 from bot.services.downloader import download_document, download_link
 from bot.services.parser import MAX_SIZE, WorkError, parse_work_name
 from bot.services.submission import archive_name, check_assignment
@@ -71,11 +72,12 @@ async def choose_group(message: Message, state: FSMContext, sessions):
 async def show_names(message, state, sessions, group):
     async with sessions() as session:
         students = await repository.group_students(session, group.id) if group else []
+        options = await subjects(session, [group]) if group else []
     if not students:
         await message.answer("Группа не найдена. Выберите группу кнопкой выше или уточните номер у преподавателя.")
         return
     panel = await message.answer(
-        f"Группа {group.code} · Курс {group.course_code}\n"
+        f"Группа {group.code} · Курс {', '.join(s.course_code for s in options)}\n"
         "Выберите своё ФИО или введите его полностью, как в списке преподавателя.",
         reply_markup=student_list(students),
     )
@@ -164,12 +166,12 @@ async def submit_help(message: Message, state: FSMContext, sessions):
             await message.answer("Сначала зарегистрируйтесь через /register.")
             return
         student, group = profile
-        labs = await repository.student_labs(session, student, group)
+        labs = await repository.student_labs(session, student, group, all_courses=True)
     if not labs:
         await message.answer("Для вашей группы пока нет заданий. Уточните сроки у преподавателя.")
         return
     first = next((lab for lab, passed in labs if not passed), labs[0][0])
-    example = archive_name(student, group, first.number)
+    example = archive_name(student, group, first.number, first.course_code)
     await message.answer(
         "📤 Сдача работы\n\nВыберите задание для подсказки или сразу отправьте ZIP до 10 МБ "
         "либо публичную HTTPS-ссылку на ZIP до 20 МБ.\n\n"
@@ -191,7 +193,7 @@ async def work_button(callback, sessions, state):
             await callback.answer("Сначала зарегистрируйтесь через /register.", show_alert=True)
             return
         student, group = profile
-        labs = await repository.student_labs(session, student, group)
+        labs = await repository.student_labs(session, student, group, all_courses=True)
     if action == "page" and value * PAGE_SIZE < len(labs):
         await callback.answer()
         await callback.message.edit_reply_markup(reply_markup=work_list(labs, value))
@@ -199,7 +201,7 @@ async def work_button(callback, sessions, state):
     for lab, passed in labs:
         if action == "lab" and lab.id == value:
             await callback.answer()
-            name = archive_name(student, group, lab.number)
+            name = archive_name(student, group, lab.number, lab.course_code)
             hint = "Работа уже сдана. Новая версия сохранится отдельно." if passed else "Отправьте архив в этот чат."
             await callback.message.answer(
                 f"<b>{lab.number} · {escape(lab.title)}</b>\nСрок сдачи — {lab.deadline:%d.%m.%Y}\n\n"

@@ -18,9 +18,9 @@ from bot.states.registration import Upload
 from scripts.create_examples import create_examples
 
 
-async def admin_menu(message, state, sessions):
+async def admin_menu(message, state, sessions, settings):
     await state.clear()
-    await teacher_home(message, sessions)
+    await teacher_home(message, sessions, settings)
 
 
 async def open_panel(message, settings):
